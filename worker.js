@@ -353,7 +353,7 @@ export default {
             return new Response("ok");
           }
           if (profile.photo_public_id) {
-            try { await deleteCloudinaryPhoto(env, profile.photo_public_id); } catch {}
+            await deleteCloudinaryPhoto(env, profile.photo_public_id);
           }
           await deleteProfileFromFirebase(env, userId);
           await env.PROFILES.delete(`profile:${userId}`);
