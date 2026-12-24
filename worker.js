@@ -28,8 +28,12 @@ export default {
     const message = update.message;
     const text = message?.text?.trim();
     if (message?.chat?.id && text && /^\/start(?:@\w+)?(?:\s|$)/i.test(text)) {
+      const botToken = env.SWAYCHIK_BOT || env.TELEGRAM_BOT_TOKEN;
+      if (!botToken) {
+        return new Response("Bot token secret is not configured", { status: 503 });
+      }
       const telegramResponse = await fetch(
-        `https://api.telegram.org/bot${env.TELEGRAM_BOT_TOKEN}/sendMessage`,
+        `https://api.telegram.org/bot${botToken}/sendMessage`,
         {
           method: "POST",
           headers: { "content-type": "application/json" },
