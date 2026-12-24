@@ -18,6 +18,86 @@ const SURVEY = [
   { q: "Яке ставлення до тебе тобі найбільше подобається?", a: ["Коли мене слухають.", "Коли проявляють ініціативу.", "Коли приймають таким (такою), яким (якою) я є.", "Коли не тиснуть і поважають мої межі.", "Інше."] },
 ];
 
+let firebaseTokenCache = { token: "", expiresAt: 0 };
+
+function base64Url(bytes) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+async function getFirebaseAccessToken(env, serviceAccount) {
+  if (firebaseTokenCache.token && firebaseTokenCache.expiresAt > Date.now() + 60000) {
+    return firebaseTokenCache.token;
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const enc = new TextEncoder();
+  const header = base64Url(enc.encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
+  const claim = base64Url(enc.encode(JSON.stringify({
+    iss: serviceAccount.client_email,
+    scope: "https://www.googleapis.com/auth/datastore",
+    aud: serviceAccount.token_uri,
+    iat: now,
+    exp: now + 3600,
+  })));
+  const unsigned = `${header}.${claim}`;
+  const pem = serviceAccount.private_key.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "");
+  const keyBytes = Uint8Array.from(atob(pem), (char) => char.charCodeAt(0));
+  const key = await crypto.subtle.importKey("pkcs8", keyBytes, {
+    name: "RSASSA-PKCS1-v1_5", hash: "SHA-256",
+  }, false, ["sign"]);
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, enc.encode(unsigned));
+  const assertion = `${unsigned}.${base64Url(new Uint8Array(signature))}`;
+  const tokenResponse = await fetch(serviceAccount.token_uri, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion,
+    }),
+  });
+  if (!tokenResponse.ok) throw new Error("Firebase service-account token exchange failed");
+  const tokenData = await tokenResponse.json();
+  firebaseTokenCache = { token: tokenData.access_token, expiresAt: Date.now() + tokenData.expires_in * 1000 };
+  return firebaseTokenCache.token;
+}
+
+function firestoreValue(value) {
+  if (value === null || value === undefined) return { nullValue: null };
+  if (typeof value === "boolean") return { booleanValue: value };
+  if (typeof value === "number") return Number.isInteger(value)
+    ? { integerValue: String(value) }
+    : { doubleValue: value };
+  if (typeof value === "string") return { stringValue: value };
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(firestoreValue) } };
+  if (typeof value === "object") {
+    const fields = {};
+    for (const [key, item] of Object.entries(value)) fields[key] = firestoreValue(item);
+    return { mapValue: { fields } };
+  }
+  return { stringValue: String(value) };
+}
+
+async function saveProfileToFirebase(env, profile) {
+  const serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT || "{}");
+  if (serviceAccount.project_id !== "swaychikbot-2b048" || !serviceAccount.private_key) {
+    throw new Error("Firebase service account secret is missing or invalid");
+  }
+  const accessToken = await getFirebaseAccessToken(env, serviceAccount);
+  const documentName = `projects/${serviceAccount.project_id}/databases/(default)/documents/profiles/${profile.telegram_user_id}`;
+  const response = await fetch(`https://firestore.googleapis.com/v1/${documentName}`, {
+    method: "PATCH",
+    headers: {
+      authorization: `Bearer ${accessToken}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({ fields: Object.fromEntries(
+      Object.entries(profile).map(([key, value]) => [key, firestoreValue(value)]),
+    ) }),
+  });
+  if (!response.ok) throw new Error("Firestore profile write failed");
+}
+
 async function telegram(env, method, payload) {
   const token = env.SWAYCHIK_BOT || env.TELEGRAM_BOT_TOKEN;
   if (!token) throw new Error("Bot token secret is not configured");
@@ -91,6 +171,7 @@ async function saveSurveyAnswer(env, chatId, userId, state, choice, customAnswer
   state.surveyIndex += 1;
   if (state.surveyIndex >= SURVEY.length) {
     await env.PROFILES.put(`profile:${userId}`, JSON.stringify(state.profile));
+    await saveProfileToFirebase(env, state.profile);
     await env.PROFILES.delete(`state:${userId}`);
     await telegram(env, "sendMessage", { chat_id: chatId, text: "Дякую, анкету знайомств заповнено." });
     return;
