@@ -14,7 +14,7 @@ const SURVEY = [
   { q: "Як ти реагуєш на чужу думку, яка відрізняється від твоєї?", a: ["Спокійно вислуховую.", "Намагаюся зрозуміти.", "Відстоюю свою позицію.", "Не люблю такі дискусії.", "Інше."] },
   { q: "Що тобі ближче в людях?", a: ["Відкритість.", "Скромність.", "Впевненість.", "Щирість.", "Інше."] },
   { q: "Як часто тобі хочеться спілкуватися з близькими людьми?", a: ["Щодня.", "Кілька разів на тиждень.", "Коли є спільні теми.", "Не люблю постійного спілкування.", "Інше."] },
-  { q: "Що ти найбільше хочеш знайти тут?", a: ["Нових друзів.", "Людину для душевних розмов.", "Романтичні стосунки.", "Компанію для спільних інтересів.", "Поки просто хочу познайомитися."] },
+  { q: "Що ти найбільше хочеш знайти тут?", other: false, a: ["Нових друзів.", "Людину для душевних розмов.", "Романтичні стосунки.", "Компанію для спільних інтересів.", "Поки просто хочу познайомитися."] },
   { q: "Яке ставлення до тебе тобі найбільше подобається?", a: ["Коли мене слухають.", "Коли проявляють ініціативу.", "Коли приймають таким (такою), яким (якою) я є.", "Коли не тиснуть і поважають мої межі.", "Інше."] },
 ];
 
@@ -87,7 +87,7 @@ async function saveSurveyAnswer(env, chatId, userId, state, choice, customAnswer
   state.profile.survey[index] = {
     question: SURVEY[index].q,
     choice: ["А", "Б", "В", "Г", "Д"][choice],
-    answer: choice === 4 ? customAnswer : SURVEY[index].a[choice],
+    answer: choice === 4 && SURVEY[index].other !== false ? customAnswer : SURVEY[index].a[choice],
   };
   state.surveyIndex += 1;
   if (state.surveyIndex >= SURVEY.length) {
@@ -143,7 +143,7 @@ export default {
           const index = Number(indexText);
           const choice = Number(choiceText);
           if (index === state.surveyIndex && Number.isInteger(choice) && choice >= 0 && choice <= 4) {
-            if (choice === 4) {
+            if (choice === 4 && SURVEY[index].other !== false) {
               state.step = "survey_other";
               state.pendingChoice = choice;
               await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
