@@ -98,6 +98,44 @@ async function saveProfileToFirebase(env, profile) {
   if (!response.ok) throw new Error("Firestore profile write failed");
 }
 
+async function uploadProfilePhoto(env, fileId, userId) {
+  const cloudinaryUrl = env.CLOUDINARY_URL;
+  if (!cloudinaryUrl) throw new Error("Cloudinary secret is not configured");
+  const cloudinary = new URL(cloudinaryUrl);
+  const cloudName = cloudinary.hostname;
+  const apiKey = decodeURIComponent(cloudinary.username);
+  const apiSecret = decodeURIComponent(cloudinary.password);
+  if (!cloudName || !apiKey || !apiSecret) throw new Error("Cloudinary secret is invalid");
+
+  const fileInfo = await telegram(env, "getFile", { file_id: fileId });
+  const filePath = fileInfo.result?.file_path;
+  if (!filePath) throw new Error("Telegram photo file path is missing");
+  if (fileInfo.result.file_size > 15 * 1024 * 1024) throw new Error("Telegram photo exceeds the supported upload size");
+
+  const botToken = env.SWAYCHIK_BOT || env.TELEGRAM_BOT_TOKEN;
+  const telegramFile = await fetch(`https://api.telegram.org/file/bot${botToken}/${filePath}`);
+  if (!telegramFile.ok) throw new Error("Telegram photo download failed");
+  const photoBlob = await telegramFile.blob();
+
+  const timestamp = Math.floor(Date.now() / 1000);
+  const encoder = new TextEncoder();
+  const signatureBytes = await crypto.subtle.digest("SHA-1", encoder.encode(`timestamp=${timestamp}${apiSecret}`));
+  const signature = Array.from(new Uint8Array(signatureBytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const form = new FormData();
+  form.set("file", photoBlob, `profile-${userId}.jpg`);
+  form.set("api_key", apiKey);
+  form.set("timestamp", String(timestamp));
+  form.set("signature", signature);
+
+  const uploadResponse = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/upload`, {
+    method: "POST",
+    body: form,
+  });
+  if (!uploadResponse.ok) throw new Error("Cloudinary photo upload failed");
+  const uploaded = await uploadResponse.json();
+  return { photo_url: uploaded.secure_url, photo_public_id: uploaded.public_id };
+}
+
 async function telegram(env, method, payload) {
   const token = env.SWAYCHIK_BOT || env.TELEGRAM_BOT_TOKEN;
   if (!token) throw new Error("Bot token secret is not configured");
@@ -276,6 +314,9 @@ export default {
           return new Response("ok");
         }
         state.profile.photo_file_id = photo;
+        const storedPhoto = await uploadProfilePhoto(env, photo, userId);
+        state.profile.photo_url = storedPhoto.photo_url;
+        state.profile.photo_public_id = storedPhoto.photo_public_id;
         await startSurvey(env, chatId, userId, state);
       } else if (state.step === "survey_other") {
         if (!text) {
