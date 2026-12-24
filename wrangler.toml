@@ -2,3 +2,7 @@ name = "tg-bot"
 main = "worker.js"
 compatibility_date = "2026-12-24"
 workers_dev = true
+
+[[kv_namespaces]]
+binding = "PROFILES"
+id = "7d54a881926141eba438501335ec630c"
