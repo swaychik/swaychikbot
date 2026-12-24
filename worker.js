@@ -54,9 +54,8 @@ async function sendQuestion(env, chatId, step) {
 
 async function sendSurveyQuestion(env, chatId, index) {
   const item = SURVEY[index];
-  const letters = ["А", "Б", "В", "Г", "Д"];
   const buttons = item.a.map((answer, choice) => ({
-    text: `${letters[choice]} — ${answer}`,
+    text: answer,
     callback_data: `survey:${index}:${choice}`,
   }));
   return telegram(env, "sendMessage", {
