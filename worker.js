@@ -1,4 +1,11 @@
 const START_TEXT = "Створення профілю\nЯк тебе називати?";
+const MAIN_MENU = {
+  keyboard: [
+    [{ text: "Мій профіль" }],
+    [{ text: "Скинути профіль" }, { text: "Скинути анкету" }],
+  ],
+  resize_keyboard: true,
+};
 
 const SURVEY = [
   { q: "Який відпочинок тобі найбільше подобається?", a: ["Спокійний вечір удома.", "Прогулянки та подорожі.", "Зустрічі з друзями.", "Нові враження та пригоди.", "Інше."] },
@@ -98,6 +105,20 @@ async function saveProfileToFirebase(env, profile) {
   if (!response.ok) throw new Error("Firestore profile write failed");
 }
 
+async function deleteProfileFromFirebase(env, userId) {
+  const serviceAccount = JSON.parse(env.FIREBASE_SERVICE_ACCOUNT || "{}");
+  if (serviceAccount.project_id !== "swaychikbot-2b048" || !serviceAccount.private_key) {
+    throw new Error("Firebase service account secret is missing or invalid");
+  }
+  const accessToken = await getFirebaseAccessToken(env, serviceAccount);
+  const documentName = `projects/${serviceAccount.project_id}/databases/(default)/documents/profiles/${userId}`;
+  const response = await fetch(`https://firestore.googleapis.com/v1/${documentName}`, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${accessToken}` },
+  });
+  if (!response.ok) throw new Error("Firestore profile delete failed");
+}
+
 async function uploadProfilePhoto(env, fileId, userId) {
   const cloudinaryUrl = env.CLOUDINARY_URL;
   if (!cloudinaryUrl) throw new Error("Cloudinary secret is not configured");
@@ -136,6 +157,30 @@ async function uploadProfilePhoto(env, fileId, userId) {
   return { photo_url: uploaded.secure_url, photo_public_id: uploaded.public_id };
 }
 
+async function deleteCloudinaryPhoto(env, publicId) {
+  if (!publicId || !env.CLOUDINARY_URL) return;
+  const cloudinary = new URL(env.CLOUDINARY_URL);
+  const cloudName = cloudinary.hostname;
+  const apiKey = decodeURIComponent(cloudinary.username);
+  const apiSecret = decodeURIComponent(cloudinary.password);
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signatureBytes = await crypto.subtle.digest(
+    "SHA-1",
+    new TextEncoder().encode(`public_id=${publicId}&timestamp=${timestamp}${apiSecret}`),
+  );
+  const signature = Array.from(new Uint8Array(signatureBytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  const form = new FormData();
+  form.set("public_id", publicId);
+  form.set("timestamp", String(timestamp));
+  form.set("api_key", apiKey);
+  form.set("signature", signature);
+  const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/image/destroy`, {
+    method: "POST",
+    body: form,
+  });
+  if (!response.ok) throw new Error("Cloudinary photo delete failed");
+}
+
 async function telegram(env, method, payload) {
   const token = env.SWAYCHIK_BOT || env.TELEGRAM_BOT_TOKEN;
   if (!token) throw new Error("Bot token secret is not configured");
@@ -146,6 +191,53 @@ async function telegram(env, method, payload) {
   });
   if (!response.ok) throw new Error(`Telegram API ${method} failed`);
   return response.json();
+}
+
+async function showProfile(env, chatId, userId) {
+  const savedProfile = await env.PROFILES.get(`profile:${userId}`, "json");
+  const state = await env.PROFILES.get(`state:${userId}`, "json");
+  const profile = savedProfile || state?.profile;
+  if (!profile) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль ще не створено. Надішли /start, щоб почати.", reply_markup: MAIN_MENU });
+    return;
+  }
+  const clean = (value) => String(value ?? "—").replace(/[\r\u0000-\u0008]/g, "");
+  const answers = Array.isArray(profile.survey) ? profile.survey : [];
+  const lines = [
+    "Мій профіль",
+    `Ім’я: ${clean(profile.name)}`,
+    `Вік: ${clean(profile.age)}`,
+    `Стать: ${clean(profile.gender)}`,
+    `Звідки: ${clean(profile.location)}`,
+    `Фото: ${profile.photo_url || "не додано"}`,
+    `Анкета: ${answers.length}/${SURVEY.length} відповідей`,
+    ...answers.map((item, index) => `${index + 1}. ${clean(item.question)}\nВаріант ${clean(item.choice)}: ${clean(item.answer)}`),
+  ];
+  let chunk = "";
+  for (const line of lines) {
+    const next = chunk ? `${chunk}\n\n${line}` : line;
+    if (next.length > 3500 && chunk) {
+      await telegram(env, "sendMessage", { chat_id: chatId, text: chunk, reply_markup: MAIN_MENU });
+      chunk = line;
+    } else {
+      chunk = next;
+    }
+  }
+  if (chunk) await telegram(env, "sendMessage", { chat_id: chatId, text: chunk, reply_markup: MAIN_MENU });
+}
+
+async function requestResetConfirmation(env, chatId, kind) {
+  const isProfile = kind === "profile";
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: isProfile
+      ? "Скинути профіль і видалити його дані та фото? Цю дію не можна скасувати."
+      : "Скинути відповіді анкети та почати її заново? Дані профілю залишаться.",
+    reply_markup: { inline_keyboard: [[
+      { text: isProfile ? "Так, видалити профіль" : "Так, почати анкету заново", callback_data: `confirm_reset_${kind}` },
+      { text: "Скасувати", callback_data: "cancel_reset" },
+    ]] },
+  });
 }
 
 function question(step) {
@@ -211,7 +303,11 @@ async function saveSurveyAnswer(env, chatId, userId, state, choice, customAnswer
     await env.PROFILES.put(`profile:${userId}`, JSON.stringify(state.profile));
     await saveProfileToFirebase(env, state.profile);
     await env.PROFILES.delete(`state:${userId}`);
-    await telegram(env, "sendMessage", { chat_id: chatId, text: "Дякую, анкету знайомств заповнено." });
+    await telegram(env, "sendMessage", {
+      chat_id: chatId,
+      text: "Дякую, анкету знайомств заповнено. Меню доступне внизу екрана.",
+      reply_markup: MAIN_MENU,
+    });
     return;
   }
   state.step = "survey";
@@ -243,6 +339,54 @@ export default {
         const userId = callback.from?.id;
         if (!chatId || !userId) return new Response("ok");
         await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+
+        if (data === "cancel_reset") {
+          await telegram(env, "sendMessage", { chat_id: chatId, text: "Дію скасовано.", reply_markup: MAIN_MENU });
+          return new Response("ok");
+        }
+        if (data === "confirm_reset_profile") {
+          const savedProfile = await env.PROFILES.get(`profile:${userId}`, "json");
+          const currentState = await env.PROFILES.get(`state:${userId}`, "json");
+          const profile = savedProfile || currentState?.profile;
+          if (!profile) {
+            await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль не знайдено.", reply_markup: MAIN_MENU });
+            return new Response("ok");
+          }
+          if (profile.photo_public_id) {
+            try { await deleteCloudinaryPhoto(env, profile.photo_public_id); } catch {}
+          }
+          await deleteProfileFromFirebase(env, userId);
+          await env.PROFILES.delete(`profile:${userId}`);
+          await env.PROFILES.delete(`state:${userId}`);
+          await telegram(env, "sendMessage", {
+            chat_id: chatId,
+            text: "Профіль, відповіді анкети та фото видалено. Надішли /start, щоб створити новий профіль.",
+            reply_markup: MAIN_MENU,
+          });
+          return new Response("ok");
+        }
+        if (data === "confirm_reset_survey") {
+          const savedProfile = await env.PROFILES.get(`profile:${userId}`, "json");
+          const currentState = await env.PROFILES.get(`state:${userId}`, "json");
+          const activeSurvey = currentState && ["survey", "survey_other"].includes(currentState.step)
+            ? currentState.profile
+            : savedProfile;
+          if (!activeSurvey) {
+            await telegram(env, "sendMessage", { chat_id: chatId, text: "Спочатку створи профіль командою /start.", reply_markup: MAIN_MENU });
+            return new Response("ok");
+          }
+          activeSurvey.survey = [];
+          await saveProfileToFirebase(env, activeSurvey);
+          await env.PROFILES.put(`profile:${userId}`, JSON.stringify(activeSurvey));
+          await env.PROFILES.put(`state:${userId}`, JSON.stringify({ step: "survey", surveyIndex: 0, profile: activeSurvey }));
+          await telegram(env, "sendMessage", {
+            chat_id: chatId,
+            text: "Відповіді скинуто. Починаємо анкету заново.",
+            reply_markup: MAIN_MENU,
+          });
+          await sendSurveyQuestion(env, chatId, 0);
+          return new Response("ok");
+        }
         const state = await env.PROFILES.get(`state:${userId}`, "json");
         if (!state) {
           await telegram(env, "sendMessage", { chat_id: chatId, text: "Почни створення профілю командою /start." });
@@ -283,7 +427,20 @@ export default {
       if (/^\/start(?:@\w+)?(?:\s|$)/i.test(text)) {
         const state = { step: "name", profile: { telegram_user_id: userId } };
         await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
-        await telegram(env, "sendMessage", { chat_id: chatId, text: START_TEXT });
+        await telegram(env, "sendMessage", { chat_id: chatId, text: START_TEXT, reply_markup: MAIN_MENU });
+        return new Response("ok");
+      }
+
+      if (text === "Мій профіль" || /^\/profile(?:@\w+)?(?:\s|$)/i.test(text)) {
+        await showProfile(env, chatId, userId);
+        return new Response("ok");
+      }
+      if (text === "Скинути профіль" || /^\/reset_profile(?:@\w+)?(?:\s|$)/i.test(text)) {
+        await requestResetConfirmation(env, chatId, "profile");
+        return new Response("ok");
+      }
+      if (text === "Скинути анкету" || /^\/reset_survey(?:@\w+)?(?:\s|$)/i.test(text)) {
+        await requestResetConfirmation(env, chatId, "survey");
         return new Response("ok");
       }
 
