@@ -1,5 +1,23 @@
 const START_TEXT = "Створення профілю\nЯк тебе називати?";
 
+const SURVEY = [
+  { q: "Який відпочинок тобі найбільше подобається?", a: ["Спокійний вечір удома.", "Прогулянки та подорожі.", "Зустрічі з друзями.", "Нові враження та пригоди.", "Інше."] },
+  { q: "Що для тебе найважливіше в людині?", a: ["Чесність.", "Доброта.", "Почуття гумору.", "Розуміння та підтримка.", "Інше."] },
+  { q: "Як ти зазвичай знайомишся з новими людьми?", a: ["Пишу першим (першою).", "Чекаю, поки напишуть мені.", "Легко знайомлюся наживо.", "Спочатку соромлюся, але потім відкриваюся.", "Інше."] },
+  { q: "Що найбільше псує спілкування?", a: ["Брехня.", "Ігнорування.", "Зарозумілість.", "Постійні конфлікти.", "Інше."] },
+  { q: "Яке спілкування тобі ближче?", a: ["Глибокі розмови про життя.", "Жарти та дуркування.", "Розмови про все потроху.", "Спокійне спілкування без зайвих слів.", "Інше."] },
+  { q: "Що ти робиш, коли маєш поганий настрій?", a: ["Хочу побути наодинці.", "Шукаю людину для розмови.", "Відволікаюся на улюблені заняття.", "Роблю вигляд, що все добре.", "Інше."] },
+  { q: "Що для тебе означає справжня дружба?", a: ["Бути поруч у складні моменти.", "Довіряти одне одному.", "Розуміти без зайвих пояснень.", "Проводити час разом і радіти життю.", "Інше."] },
+  { q: "Як ти ставишся до нових знайомств?", a: ["Люблю знайомитися.", "Мені цікаво, але я сором'язливий (сором'язлива).", "Залежить від людини.", "Не дуже люблю нові знайомства.", "Інше."] },
+  { q: "Що ти найбільше цінуєш у стосунках?", a: ["Вірність.", "Взаємну увагу.", "Довіру.", "Особистий простір.", "Інше."] },
+  { q: "Яка риса найбільше схожа на тебе?", a: ["Спокійний (спокійна).", "Енергійний (енергійна).", "Чутливий (чутлива).", "Веселий (весела).", "Інше."] },
+  { q: "Як ти реагуєш на чужу думку, яка відрізняється від твоєї?", a: ["Спокійно вислуховую.", "Намагаюся зрозуміти.", "Відстоюю свою позицію.", "Не люблю такі дискусії.", "Інше."] },
+  { q: "Що тобі ближче в людях?", a: ["Відкритість.", "Скромність.", "Впевненість.", "Щирість.", "Інше."] },
+  { q: "Як часто тобі хочеться спілкуватися з близькими людьми?", a: ["Щодня.", "Кілька разів на тиждень.", "Коли є спільні теми.", "Не люблю постійного спілкування.", "Інше."] },
+  { q: "Що ти найбільше хочеш знайти тут?", a: ["Нових друзів.", "Людину для душевних розмов.", "Романтичні стосунки.", "Компанію для спільних інтересів.", "Поки просто хочу познайомитися."] },
+  { q: "Яке ставлення до тебе тобі найбільше подобається?", a: ["Коли мене слухають.", "Коли проявляють ініціативу.", "Коли приймають таким (такою), яким (якою) я є.", "Коли не тиснуть і поважають мої межі.", "Інше."] },
+];
+
 async function telegram(env, method, payload) {
   const token = env.SWAYCHIK_BOT || env.TELEGRAM_BOT_TOKEN;
   if (!token) throw new Error("Bot token secret is not configured");
@@ -24,18 +42,28 @@ function question(step) {
 async function sendQuestion(env, chatId, step) {
   const payload = { chat_id: chatId, text: question(step) };
   if (step === "gender") {
-    payload.reply_markup = {
-      inline_keyboard: [[
-        { text: "Хлопець", callback_data: "gender:Хлопець" },
-        { text: "Дівчина", callback_data: "gender:Дівчина" },
-      ]],
-    };
-  } else if (step === "location") {
-    payload.reply_markup = { inline_keyboard: [[{ text: "Пропустити", callback_data: "skip:location" }]] };
-  } else if (step === "photo") {
-    payload.reply_markup = { inline_keyboard: [[{ text: "Пропустити", callback_data: "skip:photo" }]] };
+    payload.reply_markup = { inline_keyboard: [[
+      { text: "Хлопець", callback_data: "gender:Хлопець" },
+      { text: "Дівчина", callback_data: "gender:Дівчина" },
+    ]] };
+  } else if (step === "location" || step === "photo") {
+    payload.reply_markup = { inline_keyboard: [[{ text: "Пропустити", callback_data: `skip:${step}` }]] };
   }
   return telegram(env, "sendMessage", payload);
+}
+
+async function sendSurveyQuestion(env, chatId, index) {
+  const item = SURVEY[index];
+  const letters = ["А", "Б", "В", "Г", "Д"];
+  const buttons = item.a.map((answer, choice) => ({
+    text: `${letters[choice]} — ${answer}`,
+    callback_data: `survey:${index}:${choice}`,
+  }));
+  return telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: `Анкета знайомств\n${index + 1}. ${item.q}`,
+    reply_markup: { inline_keyboard: buttons.map((button) => [button]) },
+  });
 }
 
 async function saveAndAsk(env, chatId, userId, state, key, value, nextStep) {
@@ -43,6 +71,34 @@ async function saveAndAsk(env, chatId, userId, state, key, value, nextStep) {
   state.step = nextStep;
   await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
   return sendQuestion(env, chatId, nextStep);
+}
+
+async function startSurvey(env, chatId, userId, state) {
+  state.step = "survey";
+  state.surveyIndex = 0;
+  state.profile.survey = [];
+  await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
+  await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль створено. Тепер заповни анкету знайомств." });
+  return sendSurveyQuestion(env, chatId, 0);
+}
+
+async function saveSurveyAnswer(env, chatId, userId, state, choice, customAnswer = "") {
+  const index = state.surveyIndex;
+  state.profile.survey[index] = {
+    question: SURVEY[index].q,
+    choice: ["А", "Б", "В", "Г", "Д"][choice],
+    answer: choice === 4 ? customAnswer : SURVEY[index].a[choice],
+  };
+  state.surveyIndex += 1;
+  if (state.surveyIndex >= SURVEY.length) {
+    await env.PROFILES.put(`profile:${userId}`, JSON.stringify(state.profile));
+    await env.PROFILES.delete(`state:${userId}`);
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "Дякую, анкету знайомств заповнено." });
+    return;
+  }
+  state.step = "survey";
+  await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
+  await sendSurveyQuestion(env, chatId, state.surveyIndex);
 }
 
 export default {
@@ -77,15 +133,25 @@ export default {
 
         if (data.startsWith("gender:") && state.step === "gender") {
           const gender = data.slice("gender:".length);
-          if (!["Хлопець", "Дівчина"].includes(gender)) return new Response("ok");
-          await saveAndAsk(env, chatId, userId, state, "gender", gender, "location");
-        } else if (data === "skip:location" && state.step === "location") {
-          await saveAndAsk(env, chatId, userId, state, "location", "", "photo");
-        } else if (data === "skip:photo" && state.step === "photo") {
-          await saveAndAsk(env, chatId, userId, state, "photo_file_id", "", "done");
-          await env.PROFILES.put(`profile:${userId}`, JSON.stringify(state.profile));
-          await env.PROFILES.delete(`state:${userId}`);
-          await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль створено." });
+          if (["Хлопець", "Дівчина"].includes(gender)) await saveAndAsk(env, chatId, userId, state, "gender", gender, "location");
+        } else if (data.startsWith("skip:") && state.step === data.slice("skip:".length)) {
+          const skipped = data.slice("skip:".length);
+          if (skipped === "location") await saveAndAsk(env, chatId, userId, state, "location", "", "photo");
+          if (skipped === "photo") await startSurvey(env, chatId, userId, state);
+        } else if (data.startsWith("survey:") && state.step === "survey") {
+          const [, indexText, choiceText] = data.split(":");
+          const index = Number(indexText);
+          const choice = Number(choiceText);
+          if (index === state.surveyIndex && Number.isInteger(choice) && choice >= 0 && choice <= 4) {
+            if (choice === 4) {
+              state.step = "survey_other";
+              state.pendingChoice = choice;
+              await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
+              await telegram(env, "sendMessage", { chat_id: chatId, text: "Напиши свій варіант відповіді." });
+            } else {
+              await saveSurveyAnswer(env, chatId, userId, state, choice);
+            }
+          }
         }
         return new Response("ok");
       }
@@ -130,10 +196,15 @@ export default {
           return new Response("ok");
         }
         state.profile.photo_file_id = photo;
-        state.step = "done";
-        await env.PROFILES.put(`profile:${userId}`, JSON.stringify(state.profile));
-        await env.PROFILES.delete(`state:${userId}`);
-        await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль створено." });
+        await startSurvey(env, chatId, userId, state);
+      } else if (state.step === "survey_other") {
+        if (!text) {
+          await telegram(env, "sendMessage", { chat_id: chatId, text: "Напиши свій варіант відповіді текстом." });
+          return new Response("ok");
+        }
+        await saveSurveyAnswer(env, chatId, userId, state, state.pendingChoice, text.slice(0, 500));
+      } else if (state.step === "survey") {
+        await sendSurveyQuestion(env, chatId, state.surveyIndex);
       }
       return new Response("ok");
     } catch {
