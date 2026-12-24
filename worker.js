@@ -202,28 +202,26 @@ async function showProfile(env, chatId, userId) {
     return;
   }
   const clean = (value) => String(value ?? "—").replace(/[\r\u0000-\u0008]/g, "");
-  const answers = Array.isArray(profile.survey) ? profile.survey : [];
   const lines = [
     "Мій профіль",
     `Ім’я: ${clean(profile.name)}`,
     `Вік: ${clean(profile.age)}`,
     `Стать: ${clean(profile.gender)}`,
     `Звідки: ${clean(profile.location)}`,
-    `Фото: ${profile.photo_url || "не додано"}`,
-    `Анкета: ${answers.length}/${SURVEY.length} відповідей`,
-    ...answers.map((item, index) => `${index + 1}. ${clean(item.question)}\nВаріант ${clean(item.choice)}: ${clean(item.answer)}`),
   ];
-  let chunk = "";
-  for (const line of lines) {
-    const next = chunk ? `${chunk}\n\n${line}` : line;
-    if (next.length > 3500 && chunk) {
-      await telegram(env, "sendMessage", { chat_id: chatId, text: chunk, reply_markup: MAIN_MENU });
-      chunk = line;
-    } else {
-      chunk = next;
-    }
+  const caption = lines.join("\n");
+  const photo = profile.photo_file_id || profile.photo_url;
+  if (!photo) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: caption, reply_markup: MAIN_MENU });
+    return;
   }
-  if (chunk) await telegram(env, "sendMessage", { chat_id: chatId, text: chunk, reply_markup: MAIN_MENU });
+  const payload = { chat_id: chatId, photo, caption, reply_markup: MAIN_MENU };
+  try {
+    await telegram(env, "sendPhoto", payload);
+  } catch (error) {
+    if (!profile.photo_url || photo === profile.photo_url) throw error;
+    await telegram(env, "sendPhoto", { ...payload, photo: profile.photo_url });
+  }
 }
 
 async function requestResetConfirmation(env, chatId, kind) {
