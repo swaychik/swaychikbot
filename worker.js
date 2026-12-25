@@ -5,7 +5,7 @@ const MAIN_MENU = {
     [{ text: "Моя анкета" }],
   ],
   resize_keyboard: true,
-  is_persistent: true,
+  one_time_keyboard: true,
 };
 
 // Sends the bottom menu with only two buttons. Sending a reply keyboard
@@ -17,7 +17,7 @@ async function sendMainMenu(env, chatId, text) {
 
 // Bump this whenever the bottom keyboard layout changes. Existing users
 // are migrated automatically (see ensureMainMenu) without /start.
-const BOT_VERSION = "menu-v3-centered"; // bump to force bottom-menu resend; also shown in /menu reply
+const BOT_VERSION = "menu-v4-closable"; // bump to force bottom-menu resend; also shown in /menu reply
 
 // Sends the new two-button bottom menu once per user per BOT_VERSION.
 // A reply keyboard replaces the keyboard currently shown by the client,
