@@ -312,6 +312,16 @@ async function persistProfile(env, userId, profile) {
   await env.PROFILES.delete(`state:${userId}`);
 }
 
+// Full-width divider under card titles (measured to span the card width).
+const DIVIDER = "━".repeat(26);
+
+// Centers a title with invisible braille blanks. The pad is kept short
+// enough that the title stays on one line on phones.
+function centeredTitle(text) {
+  const pad = "\u2800".repeat(9);
+  return `${pad}<b>${escapeHtml(text)}</b>`;
+}
+
 function profileCaption(profile) {
   const clean = (value) => escapeHtml(String(value ?? "—").replace(/[\r\u0000-\u0008]/g, ""));
   const birth = birthdateAgeText(profile.birthdate);
@@ -319,13 +329,9 @@ function profileCaption(profile) {
     ? `<b>Дата народження:</b> <b>${clean(birth)}</b>`
     : `<b>Вік:</b> ${clean(profile.age)}`;
   const bio = profile.bio || profile.description || "";
-  // Centered title: invisible braille blanks pad the title toward the
-  // middle, kept short enough that "Мій профіль" stays on one line.
-  // The divider line sits immediately under the title (no blank line).
-  const titlePad = "\u2800".repeat(9);
   return [
-    `${titlePad}<b>Мій профіль</b>`,
-    "━━━━━━━━━━━━━━",
+    centeredTitle("Мій профіль"),
+    DIVIDER,
     `<b>Ім’я:</b> ${clean(profile.name)}`,
     ageLine,
     `<b>Стать:</b> ${clean(profile.gender)}`,
@@ -373,7 +379,7 @@ async function showSurvey(env, chatId, userId, prefix = "") {
   if (!answers.length) {
     await telegram(env, "sendMessage", {
       chat_id: chatId,
-      text: `${prefix}<b>Моя анкета</b>\n\nАнкета ще не заповнена.`,
+      text: `${prefix}${centeredTitle("Моя анкета")}\n${DIVIDER}\n\nАнкета ще не заповнена.`,
       parse_mode: "HTML",
       reply_markup: { inline_keyboard: [
         [{ text: "Заповнити анкету", callback_data: "survey_start" }],
@@ -382,11 +388,9 @@ async function showSurvey(env, chatId, userId, prefix = "") {
     });
     return;
   }
-  const lines = [`${prefix}<b>Моя анкета</b>`, "━━━━━━━━━━━━━━"];
-  answers.forEach((item, i) => {
-    lines.push(`<b>${i + 1}. ${escapeHtml(item.question)}</b>\n${escapeHtml(item.answer)}`);
-  });
-  await telegram(env, "sendMessage", { chat_id: chatId, text: lines.join("\n\n"), parse_mode: "HTML", reply_markup: SURVEY_BUTTONS });
+  const header = `${prefix}${centeredTitle("Моя анкета")}\n${DIVIDER}`;
+  const blocks = answers.map((item, i) => `<b>${i + 1}. ${escapeHtml(item.question)}</b>\n${escapeHtml(item.answer)}`);
+  await telegram(env, "sendMessage", { chat_id: chatId, text: [header, ...blocks].join("\n\n"), parse_mode: "HTML", reply_markup: SURVEY_BUTTONS });
 }
 
 async function sendProfileEditMenu(env, chatId) {
