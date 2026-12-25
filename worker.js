@@ -1,11 +1,18 @@
 const START_TEXT = "Створення профілю\nЯк тебе називати?";
-// The bottom reply keyboard is removed entirely: on iOS Telegram hides
-// both the panel and its reopen icon for one_time_keyboard, so a reply
-// keyboard cannot show on demand and hide after a tap. Instead, the
-// profile/survey live in the "Меню" button next to the input field as
-// /profile and /survey commands (registered via setMyCommands below).
-// Nothing pops up automatically; the user opens the menu themselves.
-const MAIN_MENU = { remove_keyboard: true };
+// Bottom reply keyboard per the Bot API docs: one_time_keyboard hides
+// the panel as soon as a button is used, and the keyboard stays
+// available via the special button in the input field. is_persistent
+// must stay OFF, otherwise the client keeps the panel shown and
+// reopens it automatically. The /profile and /survey commands below
+// are a backup entry point in the "Меню" button.
+const MAIN_MENU = {
+  keyboard: [
+    [{ text: "Мій профіль" }],
+    [{ text: "Моя анкета" }],
+  ],
+  resize_keyboard: true,
+  one_time_keyboard: true,
+};
 
 const BOT_COMMANDS = [
   { command: "start", description: "Почати або створити профіль" },
@@ -14,26 +21,26 @@ const BOT_COMMANDS = [
   { command: "menu", description: "Меню бота" },
 ];
 
-// Sends a message with ReplyKeyboardRemove, which clears any bottom
-// reply keyboard the client currently shows (including the old
-// "Скинути профіль" / "Скинути анкету" buttons).
+// Sends the two-button bottom menu. Sending a reply keyboard replaces
+// whatever keyboard the client currently shows, so old buttons
+// ("Скинути профіль" / "Скинути анкету") disappear after any bot reply.
 async function sendMainMenu(env, chatId, text) {
   await telegram(env, "sendMessage", { chat_id: chatId, text, reply_markup: MAIN_MENU });
 }
 
 // Bump this whenever the bottom keyboard layout changes. Existing users
 // are migrated automatically (see ensureMainMenu) without /start.
-const BOT_VERSION = "menu-v6-commands"; // bump to force bottom-menu resend; also shown in /menu reply
+const BOT_VERSION = "menu-v7-onetime"; // bump to force bottom-menu resend; also shown in /menu reply
 
 // Once per user per BOT_VERSION: register the bot commands for the
-// "Меню" button next to the input field and remove the old bottom
-// reply keyboard, so nothing pops up automatically.
+// "Меню" button and send the corrected two-button bottom keyboard,
+// replacing whatever keyboard the client currently shows.
 async function ensureMainMenu(env, chatId, userId) {
   try {
     const seen = await env.PROFILES.get(`menu:${userId}`);
     if (seen === BOT_VERSION) return;
     await telegram(env, "setMyCommands", { commands: BOT_COMMANDS });
-    await sendMainMenu(env, chatId, "Меню оновлено. Тепер «Мій профіль» і «Моя анкета» відкриваються кнопкою «Меню» біля поля повідомлення.");
+    await sendMainMenu(env, chatId, "Меню виправлено. Після натискання «Мій профіль» або «Моя анкета» панель сховається, а відкрити її знову можна кнопкою клавіатури в полі повідомлення.");
     await env.PROFILES.put(`menu:${userId}`, BOT_VERSION);
   } catch (error) {
     console.error("ensureMainMenu failed:", error);
@@ -583,7 +590,7 @@ async function saveSurveyAnswer(env, chatId, userId, state, choice, customAnswer
     await env.PROFILES.delete(`state:${userId}`);
     await telegram(env, "sendMessage", {
       chat_id: chatId,
-      text: "Дякую, анкету знайомств заповнено. Профіль і анкету відкривай кнопкою «Меню» біля поля повідомлення.",
+      text: "Дякую, анкету знайомств заповнено. Меню доступне внизу екрана.",
       reply_markup: MAIN_MENU,
     });
     return;
@@ -806,7 +813,7 @@ export default {
       await ensureMainMenu(env, chatId, userId);
 
       if (/^\/menu(?:@\w+)?(?:\s|$)/i.test(text)) {
-        await sendMainMenu(env, chatId, `Меню бота: натисни кнопку «Меню» біля поля повідомлення і обери «Мій профіль» або «Моя анкета». Версія бота: ${BOT_VERSION}`);
+        await sendMainMenu(env, chatId, `Меню доступне внизу екрана. Після натискання кнопки панель сховається — відкрити її знову можна кнопкою клавіатури в полі повідомлення або командами /profile і /survey у кнопці «Меню». Версія бота: ${BOT_VERSION}`);
         return new Response("ok");
       }
 
