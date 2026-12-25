@@ -19,18 +19,29 @@ async function sendMainMenu(env, chatId, text) {
   await telegram(env, "sendMessage", { chat_id: chatId, text, reply_markup: MAIN_MENU });
 }
 
-// Bump this whenever the bottom keyboard layout changes. Existing users
-// are migrated automatically (see ensureMainMenu) without /start.
-const BOT_VERSION = "menu-v10-no-menu-command"; // bump to force command-list resend; also shown in /menu reply
+// Bump this whenever the bottom keyboard layout or the command list
+// changes. Existing users are migrated automatically (see
+// ensureMainMenu) without /start.
+const BOT_VERSION = "menu-v11-commands-always"; // bump to force migration; also shown in /menu reply
 
-// Once per user per BOT_VERSION: register the bot commands for the
-// "Меню" button and remove the old bottom reply keyboard, so nothing
-// pops up automatically.
+// Registers the current bot commands (no /menu) for the "Меню" button
+// and, once per user per BOT_VERSION, removes the old bottom reply
+// keyboard. Commands are registered on EVERY interaction: Telegram
+// keeps the last registered list per bot, and a stale KV flag must
+// never leave an outdated list (with /menu) in the client.
+async function registerBotCommands(env) {
+  try {
+    await telegram(env, "setMyCommands", { commands: BOT_COMMANDS });
+  } catch (error) {
+    console.error("setMyCommands failed:", error);
+  }
+}
+
 async function ensureMainMenu(env, chatId, userId) {
   try {
+    await registerBotCommands(env);
     const seen = await env.PROFILES.get(`menu:${userId}`);
     if (seen === BOT_VERSION) return;
-    await telegram(env, "setMyCommands", { commands: BOT_COMMANDS });
     await sendMainMenu(env, chatId, "Старе нижнє меню прибрано. Тепер «Мій профіль» і «Моя анкета» відкриваються кнопкою «Меню» біля поля повідомлення.");
     await env.PROFILES.put(`menu:${userId}`, BOT_VERSION);
   } catch (error) {
@@ -806,6 +817,7 @@ export default {
       if (/^\/start(?:@\w+)?(?:\s|$)/i.test(text)) {
         const state = { step: "name", profile: { telegram_user_id: userId } };
         await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
+        await registerBotCommands(env);
         await telegram(env, "sendMessage", { chat_id: chatId, text: START_TEXT, reply_markup: MAIN_MENU });
         return new Response("ok");
       }
