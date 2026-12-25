@@ -312,14 +312,12 @@ async function persistProfile(env, userId, profile) {
   await env.PROFILES.delete(`state:${userId}`);
 }
 
-// Title + divider block, centered as one unit.
-// Measured on a real phone screenshot: card text area is ~29 chars wide
-// (center at char 14.5). Bold Cyrillic glyphs render wider than the
-// invisible braille pad, so the pad is reduced by 2 to land the visual
-// center exactly in the middle. Divider width = title width (solid).
+// Title + divider block, left-aligned. Telegram HTML has no real text
+// centering, and invisible braille pads render with different widths on
+// different phones (causing wraps), so we keep it simple and stable:
+// bold title, solid divider exactly as long as the title.
 function titleBlock(text) {
-  const pad = "\u2800".repeat(Math.max(0, Math.round((29 - text.length) / 2) - 2));
-  return `${pad}<b>${escapeHtml(text)}</b>\n${pad}${"━".repeat(text.length)}`;
+  return `<b>${escapeHtml(text)}</b>\n${"━".repeat(text.length)}`;
 }
 
 function profileCaption(profile) {
