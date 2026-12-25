@@ -10,7 +10,6 @@ const BOT_COMMANDS = [
   { command: "start", description: "Почати або створити профіль" },
   { command: "profile", description: "Мій профіль" },
   { command: "survey", description: "Моя анкета" },
-  { command: "menu", description: "Меню бота" },
 ];
 
 // Sends a message with ReplyKeyboardRemove, which clears any bottom
@@ -22,11 +21,11 @@ async function sendMainMenu(env, chatId, text) {
 
 // Bump this whenever the bottom keyboard layout changes. Existing users
 // are migrated automatically (see ensureMainMenu) without /start.
-const BOT_VERSION = "menu-v9-commands-only"; // bump to force bottom-menu resend; also shown in /menu reply
+const BOT_VERSION = "menu-v10-no-menu-command"; // bump to force command-list resend; also shown in /menu reply
 
 // Once per user per BOT_VERSION: register the bot commands for the
 // "Меню" button and remove the old bottom reply keyboard, so nothing
-// pops up automatically. /menu always resends this state.
+// pops up automatically.
 async function ensureMainMenu(env, chatId, userId) {
   try {
     const seen = await env.PROFILES.get(`menu:${userId}`);
@@ -803,14 +802,6 @@ export default {
       const text = message.text?.trim() || "";
       // Register bot commands and remove old keyboards (with reset buttons).
       await ensureMainMenu(env, chatId, userId);
-
-      if (/^\/menu(?:@\w+)?(?:\s|$)/i.test(text)) {
-        // Always resend the current keyboard on /menu, even if a stale
-        // KV flag claims this version was already delivered.
-        try { await env.PROFILES.put(`menu:${userId}`, BOT_VERSION); } catch {}
-        await sendMainMenu(env, chatId, `Меню бота: натисни кнопку «Меню» біля поля повідомлення і обери «Мій профіль» або «Моя анкета». Версія бота: ${BOT_VERSION}`);
-        return new Response("ok");
-      }
 
       if (/^\/start(?:@\w+)?(?:\s|$)/i.test(text)) {
         const state = { step: "name", profile: { telegram_user_id: userId } };
