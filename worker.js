@@ -312,14 +312,15 @@ async function persistProfile(env, userId, profile) {
   await env.PROFILES.delete(`state:${userId}`);
 }
 
-// Full-width divider under card titles (measured to span the card width).
-const DIVIDER = "━".repeat(26);
+// Title + divider block, centered as one unit: the title and the line
+// share the SAME left pad, and the line is only slightly wider than the
+// title. Both lines are short enough to stay on one line on phones, so
+// nothing wraps and the block sits in the middle of the card.
+const TITLE_PAD = "\u2800".repeat(9);
+const DIVIDER = `${TITLE_PAD}${"━".repeat(13)}`;
 
-// Centers a title with invisible braille blanks. The pad is kept short
-// enough that the title stays on one line on phones.
 function centeredTitle(text) {
-  const pad = "\u2800".repeat(9);
-  return `${pad}<b>${escapeHtml(text)}</b>`;
+  return `${TITLE_PAD}<b>${escapeHtml(text)}</b>`;
 }
 
 function profileCaption(profile) {
