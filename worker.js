@@ -30,11 +30,12 @@ async function sendMainMenu(env, chatId, text) {
 
 // Bump this whenever the bottom keyboard layout changes. Existing users
 // are migrated automatically (see ensureMainMenu) without /start.
-const BOT_VERSION = "menu-v7-onetime"; // bump to force bottom-menu resend; also shown in /menu reply
+const BOT_VERSION = "menu-v8-onetime"; // bump to force bottom-menu resend; also shown in /menu reply
 
-// Once per user per BOT_VERSION: register the bot commands for the
-// "Меню" button and send the corrected two-button bottom keyboard,
-// replacing whatever keyboard the client currently shows.
+// Sends the current two-button bottom keyboard and registers the bot
+// commands. Called by /menu every time, and once per user per
+// BOT_VERSION on any other interaction, so a stale KV flag from an
+// older deploy can never block the corrected keyboard.
 async function ensureMainMenu(env, chatId, userId) {
   try {
     const seen = await env.PROFILES.get(`menu:${userId}`);
@@ -813,6 +814,9 @@ export default {
       await ensureMainMenu(env, chatId, userId);
 
       if (/^\/menu(?:@\w+)?(?:\s|$)/i.test(text)) {
+        // Always resend the current keyboard on /menu, even if a stale
+        // KV flag claims this version was already delivered.
+        try { await env.PROFILES.put(`menu:${userId}`, BOT_VERSION); } catch {}
         await sendMainMenu(env, chatId, `Меню доступне внизу екрана. Після натискання кнопки панель сховається — відкрити її знову можна кнопкою клавіатури в полі повідомлення або командами /profile і /survey у кнопці «Меню». Версія бота: ${BOT_VERSION}`);
         return new Response("ok");
       }
