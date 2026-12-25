@@ -315,11 +315,14 @@ function profileCaption(profile) {
   const clean = (value) => escapeHtml(String(value ?? "—").replace(/[\r\u0000-\u0008]/g, ""));
   const birth = birthdateAgeText(profile.birthdate);
   const ageLine = birth
-    ? `<b>Дата народження:</b> ${clean(birth)}`
+    ? `<b>Дата народження:</b> <b>${clean(birth)}</b>`
     : `<b>Вік:</b> ${clean(profile.age)}`;
   const bio = profile.bio || profile.description || "";
+  // Centered title: invisible braille blanks pad the title to the middle.
+  // The divider line sits immediately under the title (no blank line).
+  const titlePad = "\u2800".repeat(14);
   return [
-    "<b>Мій профіль</b>",
+    `${titlePad}<b>Мій профіль</b>`,
     "━━━━━━━━━━━━━━",
     `<b>Ім’я:</b> ${clean(profile.name)}`,
     ageLine,
@@ -803,31 +806,24 @@ export default {
         return new Response("ok");
       }
 
-      // Bottom menu (new two-button keyboard). Sent first so the client's
-      // old keyboard with reset buttons is replaced immediately.
+      // Bottom menu buttons: open the card/survey directly, with no extra
+      // pop-up messages. The two-button keyboard stays as is.
       if (text === "Мій профіль" || /^\/profile(?:@\w+)?(?:\s|$)/i.test(text)) {
-        await sendMainMenu(env, chatId, "Меню доступне внизу екрана.");
         await showProfile(env, chatId, userId);
         return new Response("ok");
       }
       if (text === "Моя анкета" || /^\/survey(?:@\w+)?(?:\s|$)/i.test(text)) {
-        await sendMainMenu(env, chatId, "Меню доступне внизу екрана.");
         await showSurvey(env, chatId, userId);
         return new Response("ok");
       }
       // Old reset buttons from previous keyboards: do not open reset dialogs.
-      // Just refresh the menu (removes those buttons from the client).
+      // The keyboard was already replaced by ensureMainMenu above.
       if (text === "Скинути профіль" || text === "Скинути анкету" || /^\/reset_profile(?:@\w+)?(?:\s|$)/i.test(text) || /^\/reset_survey(?:@\w+)?(?:\s|$)/i.test(text)) {
-        await sendMainMenu(env, chatId, "Меню оновлено. Тепер доступні лише кнопки «Мій профіль» та «Моя анкета».");
         return new Response("ok");
       }
 
       const state = await env.PROFILES.get(`state:${userId}`, "json");
-      if (!state) {
-        // Idle user: make sure the new two-button bottom menu is shown.
-        await sendMainMenu(env, chatId, "Меню доступне внизу екрана.");
-        return new Response("ok");
-      }
+      if (!state) return new Response("ok");
 
       if (state.step === "edit") {
         const field = state.editField;
@@ -841,7 +837,6 @@ export default {
           state.profile.photo_url = storedPhoto.photo_url;
           state.profile.photo_public_id = storedPhoto.photo_public_id;
           await persistProfile(env, userId, state.profile);
-          await sendMainMenu(env, chatId, "Фото оновлено.");
           await showProfile(env, chatId, userId);
           return new Response("ok");
         }
@@ -868,7 +863,6 @@ export default {
         } else if (field === "location") state.profile.location = text.slice(0, 120);
         else if (field === "bio") setBio(state.profile, text.slice(0, 400));
         await persistProfile(env, userId, state.profile);
-        await sendMainMenu(env, chatId, "Зміни збережено.");
         await showProfile(env, chatId, userId);
         return new Response("ok");
       }
