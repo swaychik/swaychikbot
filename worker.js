@@ -1,11 +1,81 @@
-const START_TEXT = "Створення профілю\nЯк тебе називати?";
+const START_TEXT = "👋 Створення профілю\nЯк тебе називати?";
 const MAIN_MENU = {
   keyboard: [
-    [{ text: "Мій профіль" }],
-    [{ text: "Скинути профіль" }, { text: "Скинути анкету" }],
+    [{ text: "👤 Мій профіль" }],
+    [{ text: "📋 Моя анкета" }],
   ],
   resize_keyboard: true,
 };
+
+// Inline buttons shown right under the profile card.
+const PROFILE_BUTTONS = {
+  inline_keyboard: [
+    [{ text: "✏️ Редагувати профіль", callback_data: "edit_profile_menu" }],
+    [{ text: "📋 Моя анкета", callback_data: "show_survey" }],
+    [{ text: "🔴 Видалити профіль", callback_data: "delete_profile_request" }],
+  ],
+};
+
+const SURVEY_BUTTONS = {
+  inline_keyboard: [
+    [{ text: "✏️ Редагувати анкету", callback_data: "edit_survey_menu" }],
+    [{ text: "👤 Мій профіль", callback_data: "show_profile" }],
+    [{ text: "🔴 Видалити профіль", callback_data: "delete_profile_request" }],
+  ],
+};
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function parseBirthdate(value) {
+  const text = String(value || "").trim();
+  let day; let month; let year;
+  const dotted = text.match(/^(\d{2})\.(\d{2})\.(\d{4})$/);
+  const dashed = text.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dotted) { day = Number(dotted[1]); month = Number(dotted[2]); year = Number(dotted[3]); }
+  else if (dashed) { year = Number(dashed[1]); month = Number(dashed[2]); day = Number(dashed[3]); }
+  else return null;
+  if (year < 1920) return null;
+  const date = new Date(year, month - 1, day);
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return null;
+  if (date > new Date()) return null;
+  return { day, month, year };
+}
+
+function formatBirthdate(parsed) {
+  return `${String(parsed.day).padStart(2, "0")}.${String(parsed.month).padStart(2, "0")}.${parsed.year}`;
+}
+
+function calcAge(parsed) {
+  const now = new Date();
+  let age = now.getFullYear() - parsed.year;
+  const monthDiff = now.getMonth() + 1 - parsed.month;
+  if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < parsed.day)) age -= 1;
+  return age;
+}
+
+function ageWord(age) {
+  const n = Math.abs(age) % 100;
+  const d = n % 10;
+  if (n > 10 && n < 20) return "років";
+  if (d > 1 && d < 5) return "роки";
+  if (d === 1) return "рік";
+  return "років";
+}
+
+function birthdateAgeText(value) {
+  if (!value) return "";
+  const parsed = parseBirthdate(value);
+  if (!parsed) return String(value);
+  const age = calcAge(parsed);
+  return `${formatBirthdate(parsed)} (${age} ${ageWord(age)})`;
+}
+
+function setBio(profile, value) {
+  profile.bio = value;
+  profile.description = value;
+}
 
 const SURVEY = [
   { q: "Який відпочинок тобі найбільше подобається?", a: ["Спокійний вечір удома.", "Прогулянки та подорожі.", "Зустрічі з друзями.", "Нові враження та пригоди.", "Інше."] },
@@ -193,35 +263,193 @@ async function telegram(env, method, payload) {
   return response.json();
 }
 
-async function showProfile(env, chatId, userId) {
+async function getProfile(env, userId) {
   const savedProfile = await env.PROFILES.get(`profile:${userId}`, "json");
   const state = await env.PROFILES.get(`state:${userId}`, "json");
-  const profile = savedProfile || state?.profile;
+  return savedProfile || state?.profile || null;
+}
+
+async function persistProfile(env, userId, profile) {
+  await env.PROFILES.put(`profile:${userId}`, JSON.stringify(profile));
+  await saveProfileToFirebase(env, profile);
+  await env.PROFILES.delete(`state:${userId}`);
+}
+
+function profileCaption(profile) {
+  const clean = (value) => escapeHtml(String(value ?? "—").replace(/[\r\u0000-\u0008]/g, ""));
+  const birth = birthdateAgeText(profile.birthdate);
+  const ageLine = birth
+    ? `🎂 <b>Дата народження:</b> ${clean(birth)}`
+    : `🎂 <b>Вік:</b> ${clean(profile.age)}`;
+  const bio = profile.bio || profile.description || "";
+  return [
+    "👤 <b>Мій профіль</b>",
+    "━━━━━━━━━━━━━━",
+    `🏷️ <b>Ім’я:</b> ${clean(profile.name)}`,
+    ageLine,
+    `⚧ <b>Стать:</b> ${clean(profile.gender)}`,
+    `📍 <b>Звідки:</b> ${clean(profile.location)}`,
+    `📝 <b>Про себе:</b> ${bio ? clean(bio) : "—"}`,
+  ].join("\n");
+}
+
+async function showProfile(env, chatId, userId) {
+  const profile = await getProfile(env, userId);
   if (!profile) {
     await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль ще не створено. Надішли /start, щоб почати.", reply_markup: MAIN_MENU });
     return;
   }
-  const clean = (value) => String(value ?? "—").replace(/[\r\u0000-\u0008]/g, "");
-  const lines = [
-    "Мій профіль",
-    `Ім’я: ${clean(profile.name)}`,
-    `Вік: ${clean(profile.age)}`,
-    `Стать: ${clean(profile.gender)}`,
-    `Звідки: ${clean(profile.location)}`,
-  ];
-  const caption = lines.join("\n");
   const photo = profile.photo_file_id || profile.photo_url;
   if (!photo) {
-    await telegram(env, "sendMessage", { chat_id: chatId, text: caption, reply_markup: MAIN_MENU });
+    await telegram(env, "sendMessage", { chat_id: chatId, text: profileCaption(profile), parse_mode: "HTML", reply_markup: PROFILE_BUTTONS });
     return;
   }
-  const payload = { chat_id: chatId, photo, caption, reply_markup: MAIN_MENU };
+  let caption = profileCaption(profile);
+  if (caption.length > 1024) caption = caption.slice(0, 1021) + "...";
+  const payload = { chat_id: chatId, photo, caption, parse_mode: "HTML", reply_markup: PROFILE_BUTTONS };
   try {
     await telegram(env, "sendPhoto", payload);
   } catch (error) {
-    if (!profile.photo_url || photo === profile.photo_url) throw error;
-    await telegram(env, "sendPhoto", { ...payload, photo: profile.photo_url });
+    if (!profile.photo_url || photo === profile.photo_url) {
+      await telegram(env, "sendMessage", { chat_id: chatId, text: profileCaption(profile), parse_mode: "HTML", reply_markup: PROFILE_BUTTONS });
+      return;
+    }
+    try {
+      await telegram(env, "sendPhoto", { ...payload, photo: profile.photo_url });
+    } catch {
+      await telegram(env, "sendMessage", { chat_id: chatId, text: profileCaption(profile), parse_mode: "HTML", reply_markup: PROFILE_BUTTONS });
+    }
   }
+}
+
+async function showSurvey(env, chatId, userId, prefix = "") {
+  const profile = await getProfile(env, userId);
+  if (!profile) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль ще не створено. Надішли /start, щоб почати.", reply_markup: MAIN_MENU });
+    return;
+  }
+  const answers = Array.isArray(profile.survey) ? profile.survey : [];
+  if (!answers.length) {
+    await telegram(env, "sendMessage", {
+      chat_id: chatId,
+      text: `${prefix}📋 <b>Моя анкета</b>\n\nАнкета ще не заповнена.`,
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: [
+        [{ text: "✏️ Заповнити анкету", callback_data: "survey_start" }],
+        [{ text: "👤 Мій профіль", callback_data: "show_profile" }],
+      ] },
+    });
+    return;
+  }
+  const lines = [`${prefix}📋 <b>Моя анкета</b>`, "━━━━━━━━━━━━━━"];
+  answers.forEach((item, i) => {
+    lines.push(`<b>${i + 1}. ${escapeHtml(item.question)}</b>\n${escapeHtml(item.answer)}`);
+  });
+  await telegram(env, "sendMessage", { chat_id: chatId, text: lines.join("\n\n"), parse_mode: "HTML", reply_markup: SURVEY_BUTTONS });
+}
+
+async function sendProfileEditMenu(env, chatId) {
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: "✏️ <b>Редагувати профіль</b>\nОбери, що хочеш змінити:",
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: [
+      [{ text: "🏷️ Ім’я", callback_data: "edit:name" }, { text: "🎂 Дата народження", callback_data: "edit:birthdate" }],
+      [{ text: "🎂 Вік", callback_data: "edit:age" }, { text: "⚧ Стать", callback_data: "edit:gender" }],
+      [{ text: "📍 Звідки", callback_data: "edit:location" }, { text: "📝 Опис", callback_data: "edit:bio" }],
+      [{ text: "📷 Фото", callback_data: "edit:photo" }],
+      [{ text: "🔴 Видалити профіль", callback_data: "delete_profile_request" }],
+      [{ text: "⬅️ Назад до профілю", callback_data: "show_profile" }],
+    ] },
+  });
+}
+
+async function sendDeleteProfileConfirmation(env, chatId) {
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: "⚠️ <b>Видалити профіль?</b>\nПрофіль, відповіді анкети та фото будуть видалені безповоротно.",
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: [[
+      { text: "🔴 Так, видалити", callback_data: "confirm_reset_profile" },
+      { text: "Скасувати", callback_data: "cancel_delete" },
+    ]] },
+  });
+}
+
+async function sendEditPrompt(env, chatId, field, profile) {
+  const cancelRow = [{ text: "Скасувати", callback_data: "edit_cancel" }];
+  if (field === "name") {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "✏️ Введи нове ім’я:", reply_markup: { inline_keyboard: [cancelRow] } });
+  } else if (field === "birthdate") {
+    await telegram(env, "sendMessage", {
+      chat_id: chatId,
+      text: `🎂 Введи дату народження у форматі ДД.ММ.РРРР (наприклад, 15.06.2002).\nЗараз: ${birthdateAgeText(profile.birthdate) || "—"}`,
+      reply_markup: { inline_keyboard: [[{ text: "🧹 Очистити дату", callback_data: "edit_clear" }], cancelRow] },
+    });
+  } else if (field === "age") {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: `🎂 Введи свій вік числом від 1 до 120.\nЗараз: ${profile.age ?? "—"}`, reply_markup: { inline_keyboard: [cancelRow] } });
+  } else if (field === "gender") {
+    await telegram(env, "sendMessage", {
+      chat_id: chatId,
+      text: "⚧ Обери стать:",
+      reply_markup: { inline_keyboard: [
+        [{ text: "Хлопець", callback_data: "edit_gender:Хлопець" }, { text: "Дівчина", callback_data: "edit_gender:Дівчина" }],
+        cancelRow,
+      ] },
+    });
+  } else if (field === "location") {
+    await telegram(env, "sendMessage", {
+      chat_id: chatId,
+      text: `📍 Введи, звідки ти.\nЗараз: ${profile.location || "—"}`,
+      reply_markup: { inline_keyboard: [[{ text: "🧹 Очистити", callback_data: "edit_clear" }], cancelRow] },
+    });
+  } else if (field === "bio") {
+    await telegram(env, "sendMessage", {
+      chat_id: chatId,
+      text: `📝 Введи новий опис про себе (до 400 символів).\nЗараз: ${profile.bio || profile.description || "—"}`,
+      reply_markup: { inline_keyboard: [[{ text: "🧹 Очистити опис", callback_data: "edit_clear" }], cancelRow] },
+    });
+  } else if (field === "photo") {
+    await telegram(env, "sendMessage", {
+      chat_id: chatId,
+      text: "📷 Надішли нове фото:",
+      reply_markup: { inline_keyboard: [[{ text: "🗑 Видалити фото", callback_data: "edit_remove_photo" }], cancelRow] },
+    });
+  }
+}
+
+async function sendSurveyEditMenu(env, chatId) {
+  const rows = SURVEY.map((item, i) => [{ text: `${i + 1}. ${item.q.slice(0, 38)}`, callback_data: `survey_edit:${i}` }]);
+  rows.push([{ text: "🔄 Заповнити анкету заново", callback_data: "survey_start" }]);
+  rows.push([{ text: "⬅️ Назад до анкети", callback_data: "show_survey" }]);
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: "✏️ <b>Редагувати анкету</b>\nОбери питання, яке хочеш змінити:",
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: rows },
+  });
+}
+
+async function sendSurveyEditQuestion(env, chatId, index) {
+  const item = SURVEY[index];
+  const buttons = item.a.map((answer, choice) => ({
+    text: answer,
+    callback_data: `survey_edit_answer:${index}:${choice}`,
+  }));
+  buttons.push({ text: "⬅️ Скасувати", callback_data: "show_survey" });
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: `✏️ <b>Редагувати анкету</b>\n${index + 1}. ${escapeHtml(item.q)}`,
+    parse_mode: "HTML",
+    reply_markup: { inline_keyboard: buttons.map((button) => [button]) },
+  });
+}
+
+async function startSurveyFromProfile(env, chatId, userId, profile) {
+  const state = { step: "survey", surveyIndex: 0, profile: { ...profile, survey: [] } };
+  await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
+  await telegram(env, "sendMessage", { chat_id: chatId, text: "✏️ Заповнюємо анкету заново. Обирай відповіді нижче." });
+  await sendSurveyQuestion(env, chatId, 0);
 }
 
 async function requestResetConfirmation(env, chatId, kind) {
@@ -232,18 +460,20 @@ async function requestResetConfirmation(env, chatId, kind) {
       ? "Скинути профіль і видалити його дані та фото? Цю дію не можна скасувати."
       : "Скинути відповіді анкети та почати її заново? Дані профілю залишаться.",
     reply_markup: { inline_keyboard: [[
-      { text: isProfile ? "Так, видалити профіль" : "Так, почати анкету заново", callback_data: `confirm_reset_${kind}` },
+      { text: isProfile ? "🔴 Так, видалити профіль" : "Так, почати анкету заново", callback_data: `confirm_reset_${kind}` },
       { text: "Скасувати", callback_data: "cancel_reset" },
     ]] },
   });
 }
 
 function question(step) {
-  if (step === "name") return "Як тебе називати?";
+  if (step === "name") return "👤 Як тебе називати?";
+  if (step === "birthdate") return "🎂 Коли твій день народження?\nВведи дату у форматі ДД.ММ.РРРР (наприклад, 15.06.2002).\nАбо натисни «Пропустити» і вкажи вік вручну.";
   if (step === "age") return "Скільки тобі років?";
-  if (step === "gender") return "Твоя стать?";
-  if (step === "location") return "Звідки ти? (необов'язково)";
-  if (step === "photo") return "Додати фото? (необов'язково)";
+  if (step === "gender") return "⚧ Твоя стать?";
+  if (step === "location") return "📍 Звідки ти? (необов'язково)";
+  if (step === "bio") return "📝 Розкажи трохи про себе\nКілька слів про свої інтереси та хобі — це буде твій опис у профілі. (необов'язково)";
+  if (step === "photo") return "📷 Додати фото? (необов'язково)";
   return "";
 }
 
@@ -254,7 +484,7 @@ async function sendQuestion(env, chatId, step) {
       { text: "Хлопець", callback_data: "gender:Хлопець" },
       { text: "Дівчина", callback_data: "gender:Дівчина" },
     ]] };
-  } else if (step === "location" || step === "photo") {
+  } else if (["location", "photo", "birthdate", "bio"].includes(step)) {
     payload.reply_markup = { inline_keyboard: [[{ text: "Пропустити", callback_data: `skip:${step}` }]] };
   }
   return telegram(env, "sendMessage", payload);
@@ -385,6 +615,102 @@ export default {
           await sendSurveyQuestion(env, chatId, 0);
           return new Response("ok");
         }
+        if (data === "show_profile") { await showProfile(env, chatId, userId); return new Response("ok"); }
+        if (data === "show_survey") { await showSurvey(env, chatId, userId); return new Response("ok"); }
+        if (data === "edit_profile_menu") {
+          const p = await getProfile(env, userId);
+          if (!p) { await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль ще не створено. Надішли /start, щоб почати.", reply_markup: MAIN_MENU }); return new Response("ok"); }
+          await sendProfileEditMenu(env, chatId);
+          return new Response("ok");
+        }
+        if (data === "delete_profile_request") { await sendDeleteProfileConfirmation(env, chatId); return new Response("ok"); }
+        if (data === "cancel_delete") { await showProfile(env, chatId, userId); return new Response("ok"); }
+        if (data === "edit_cancel") {
+          const st = await env.PROFILES.get(`state:${userId}`, "json");
+          await env.PROFILES.delete(`state:${userId}`);
+          if (st?.step === "survey_edit_other") await showSurvey(env, chatId, userId);
+          else await showProfile(env, chatId, userId);
+          return new Response("ok");
+        }
+        if (data.startsWith("edit:")) {
+          const field = data.slice("edit:".length);
+          if (["name", "birthdate", "age", "gender", "location", "bio", "photo"].includes(field)) {
+            const p = await getProfile(env, userId);
+            if (!p) { await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль ще не створено. Надішли /start, щоб почати.", reply_markup: MAIN_MENU }); return new Response("ok"); }
+            await env.PROFILES.put(`state:${userId}`, JSON.stringify({ step: "edit", editField: field, profile: p }));
+            await sendEditPrompt(env, chatId, field, p);
+          }
+          return new Response("ok");
+        }
+        if (data.startsWith("edit_gender:")) {
+          const gender = data.slice("edit_gender:".length);
+          const st = await env.PROFILES.get(`state:${userId}`, "json");
+          if (st?.step === "edit" && st.editField === "gender" && ["Хлопець", "Дівчина"].includes(gender)) {
+            st.profile.gender = gender;
+            await persistProfile(env, userId, st.profile);
+            await showProfile(env, chatId, userId);
+          }
+          return new Response("ok");
+        }
+        if (data === "edit_remove_photo") {
+          const st = await env.PROFILES.get(`state:${userId}`, "json");
+          if (st?.step === "edit" && st.editField === "photo") {
+            if (st.profile.photo_public_id) { try { await deleteCloudinaryPhoto(env, st.profile.photo_public_id); } catch {} }
+            delete st.profile.photo_file_id;
+            delete st.profile.photo_url;
+            delete st.profile.photo_public_id;
+            await persistProfile(env, userId, st.profile);
+            await showProfile(env, chatId, userId);
+          }
+          return new Response("ok");
+        }
+        if (data === "edit_clear") {
+          const st = await env.PROFILES.get(`state:${userId}`, "json");
+          if (st?.step === "edit") {
+            if (st.editField === "location") st.profile.location = "";
+            if (st.editField === "bio") setBio(st.profile, "");
+            if (st.editField === "birthdate") st.profile.birthdate = "";
+            await persistProfile(env, userId, st.profile);
+            await showProfile(env, chatId, userId);
+          }
+          return new Response("ok");
+        }
+        if (data === "survey_start") {
+          const p = await getProfile(env, userId);
+          if (!p) { await telegram(env, "sendMessage", { chat_id: chatId, text: "Спочатку створи профіль командою /start.", reply_markup: MAIN_MENU }); return new Response("ok"); }
+          await startSurveyFromProfile(env, chatId, userId, p);
+          return new Response("ok");
+        }
+        if (data === "edit_survey_menu") {
+          const p = await getProfile(env, userId);
+          if (!p) { await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль ще не створено. Надішли /start, щоб почати.", reply_markup: MAIN_MENU }); return new Response("ok"); }
+          await sendSurveyEditMenu(env, chatId);
+          return new Response("ok");
+        }
+        if (data.startsWith("survey_edit_answer:")) {
+          const [, indexText, choiceText] = data.split(":");
+          const index = Number(indexText);
+          const choice = Number(choiceText);
+          if (Number.isInteger(index) && index >= 0 && index < SURVEY.length && Number.isInteger(choice) && choice >= 0 && choice <= 4) {
+            const p = await getProfile(env, userId);
+            if (!p) { await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль ще не створено. Надішли /start, щоб почати.", reply_markup: MAIN_MENU }); return new Response("ok"); }
+            if (choice === 4 && SURVEY[index].other !== false) {
+              await env.PROFILES.put(`state:${userId}`, JSON.stringify({ step: "survey_edit_other", editIndex: index, profile: p }));
+              await telegram(env, "sendMessage", { chat_id: chatId, text: "Напиши свій варіант відповіді.", reply_markup: { inline_keyboard: [[{ text: "Скасувати", callback_data: "edit_cancel" }]] } });
+            } else {
+              if (!Array.isArray(p.survey)) p.survey = [];
+              p.survey[index] = { question: SURVEY[index].q, choice: ["А", "Б", "В", "Г", "Д"][choice], answer: SURVEY[index].a[choice] };
+              await persistProfile(env, userId, p);
+              await showSurvey(env, chatId, userId, "✅ Відповідь оновлено.\n");
+            }
+          }
+          return new Response("ok");
+        }
+        if (data.startsWith("survey_edit:")) {
+          const index = Number(data.slice("survey_edit:".length));
+          if (Number.isInteger(index) && index >= 0 && index < SURVEY.length) await sendSurveyEditQuestion(env, chatId, index);
+          return new Response("ok");
+        }
         const state = await env.PROFILES.get(`state:${userId}`, "json");
         if (!state) {
           await telegram(env, "sendMessage", { chat_id: chatId, text: "Почни створення профілю командою /start." });
@@ -396,7 +722,9 @@ export default {
           if (["Хлопець", "Дівчина"].includes(gender)) await saveAndAsk(env, chatId, userId, state, "gender", gender, "location");
         } else if (data.startsWith("skip:") && state.step === data.slice("skip:".length)) {
           const skipped = data.slice("skip:".length);
-          if (skipped === "location") await saveAndAsk(env, chatId, userId, state, "location", "", "photo");
+          if (skipped === "birthdate") await saveAndAsk(env, chatId, userId, state, "birthdate", "", "age");
+          if (skipped === "location") await saveAndAsk(env, chatId, userId, state, "location", "", "bio");
+          if (skipped === "bio") { state.profile.description = ""; await saveAndAsk(env, chatId, userId, state, "bio", "", "photo"); }
           if (skipped === "photo") await startSurvey(env, chatId, userId, state);
         } else if (data.startsWith("survey:") && state.step === "survey") {
           const [, indexText, choiceText] = data.split(":");
@@ -429,8 +757,12 @@ export default {
         return new Response("ok");
       }
 
-      if (text === "Мій профіль" || /^\/profile(?:@\w+)?(?:\s|$)/i.test(text)) {
+      if (text === "Мій профіль" || text === "👤 Мій профіль" || /^\/profile(?:@\w+)?(?:\s|$)/i.test(text)) {
         await showProfile(env, chatId, userId);
+        return new Response("ok");
+      }
+      if (text === "Моя анкета" || text === "📋 Моя анкета" || /^\/survey(?:@\w+)?(?:\s|$)/i.test(text)) {
+        await showSurvey(env, chatId, userId);
         return new Response("ok");
       }
       if (text === "Скинути профіль" || /^\/reset_profile(?:@\w+)?(?:\s|$)/i.test(text)) {
@@ -445,12 +777,77 @@ export default {
       const state = await env.PROFILES.get(`state:${userId}`, "json");
       if (!state) return new Response("ok");
 
+      if (state.step === "edit") {
+        const field = state.editField;
+        if (field === "photo") {
+          const photo = message.photo?.at(-1)?.file_id;
+          if (!photo) { await sendEditPrompt(env, chatId, "photo", state.profile); return new Response("ok"); }
+          const oldPublicId = state.profile.photo_public_id;
+          const storedPhoto = await uploadProfilePhoto(env, photo, userId);
+          if (oldPublicId && oldPublicId !== storedPhoto.photo_public_id) { try { await deleteCloudinaryPhoto(env, oldPublicId); } catch {} }
+          state.profile.photo_file_id = photo;
+          state.profile.photo_url = storedPhoto.photo_url;
+          state.profile.photo_public_id = storedPhoto.photo_public_id;
+          await persistProfile(env, userId, state.profile);
+          await telegram(env, "sendMessage", { chat_id: chatId, text: "✅ Фото оновлено." });
+          await showProfile(env, chatId, userId);
+          return new Response("ok");
+        }
+        if (!text || text.startsWith("/")) { await sendEditPrompt(env, chatId, field, state.profile); return new Response("ok"); }
+        if (field === "name") state.profile.name = text.slice(0, 100);
+        else if (field === "birthdate") {
+          const parsed = parseBirthdate(text);
+          if (!parsed) {
+            await telegram(env, "sendMessage", { chat_id: chatId, text: "⚠️ Неправильний формат дати. Введи дату як ДД.ММ.РРРР, наприклад 15.06.2002." });
+            return new Response("ok");
+          }
+          state.profile.birthdate = formatBirthdate(parsed);
+          state.profile.age = calcAge(parsed);
+        } else if (field === "age") {
+          const age = Number(text);
+          if (!Number.isInteger(age) || age < 1 || age > 120) {
+            await telegram(env, "sendMessage", { chat_id: chatId, text: "Введи вік числом від 1 до 120." });
+            return new Response("ok");
+          }
+          state.profile.age = age;
+        } else if (field === "gender") {
+          await sendEditPrompt(env, chatId, "gender", state.profile);
+          return new Response("ok");
+        } else if (field === "location") state.profile.location = text.slice(0, 120);
+        else if (field === "bio") setBio(state.profile, text.slice(0, 400));
+        await persistProfile(env, userId, state.profile);
+        await telegram(env, "sendMessage", { chat_id: chatId, text: "✅ Зміни збережено." });
+        await showProfile(env, chatId, userId);
+        return new Response("ok");
+      }
+
+      if (state.step === "survey_edit_other") {
+        if (!text) {
+          await telegram(env, "sendMessage", { chat_id: chatId, text: "Напиши свій варіант відповіді текстом." });
+          return new Response("ok");
+        }
+        const idx = state.editIndex;
+        if (!Array.isArray(state.profile.survey)) state.profile.survey = [];
+        state.profile.survey[idx] = { question: SURVEY[idx].q, choice: "Д", answer: text.slice(0, 500) };
+        await persistProfile(env, userId, state.profile);
+        await showSurvey(env, chatId, userId, "✅ Відповідь оновлено.\n");
+        return new Response("ok");
+      }
+
       if (state.step === "name") {
         if (!text || text.startsWith("/")) {
           await telegram(env, "sendMessage", { chat_id: chatId, text: "Напиши, як тебе називати." });
           return new Response("ok");
         }
-        await saveAndAsk(env, chatId, userId, state, "name", text.slice(0, 100), "age");
+        await saveAndAsk(env, chatId, userId, state, "name", text.slice(0, 100), "birthdate");
+      } else if (state.step === "birthdate") {
+        const parsed = parseBirthdate(text);
+        if (!parsed) {
+          await telegram(env, "sendMessage", { chat_id: chatId, text: "⚠️ Неправильний формат дати. Введи дату як ДД.ММ.РРРР, наприклад 15.06.2002, або натисни «Пропустити»." });
+          return new Response("ok");
+        }
+        state.profile.age = calcAge(parsed);
+        await saveAndAsk(env, chatId, userId, state, "birthdate", formatBirthdate(parsed), "gender");
       } else if (state.step === "age") {
         const age = Number(text);
         if (!Number.isInteger(age) || age < 1 || age > 120) {
@@ -461,7 +858,11 @@ export default {
       } else if (state.step === "gender") {
         await sendQuestion(env, chatId, "gender");
       } else if (state.step === "location") {
-        await saveAndAsk(env, chatId, userId, state, "location", text.slice(0, 120), "photo");
+        await saveAndAsk(env, chatId, userId, state, "location", text.slice(0, 120), "bio");
+      } else if (state.step === "bio") {
+        const bio = text.slice(0, 400);
+        state.profile.description = bio;
+        await saveAndAsk(env, chatId, userId, state, "bio", bio, "photo");
       } else if (state.step === "photo") {
         const photo = message.photo?.at(-1)?.file_id;
         if (!photo) {
