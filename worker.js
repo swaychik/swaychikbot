@@ -312,15 +312,13 @@ async function persistProfile(env, userId, profile) {
   await env.PROFILES.delete(`state:${userId}`);
 }
 
-// Title + divider block, centered as one unit: the title and the line
-// share the SAME left pad, and the line is only slightly wider than the
-// title. Both lines are short enough to stay on one line on phones, so
-// nothing wraps and the block sits in the middle of the card.
-const TITLE_PAD = "\u2800".repeat(9);
-const DIVIDER = `${TITLE_PAD}${"━".repeat(13)}`;
-
-function centeredTitle(text) {
-  return `${TITLE_PAD}<b>${escapeHtml(text)}</b>`;
+// Title + divider block, centered as one unit.
+// Card text width is ~29 characters, so the center is at 14.5.
+// Each title gets its own pad so title and divider (same width as the
+// title) share the exact same center. The divider is solid.
+function titleBlock(text) {
+  const pad = "\u2800".repeat(Math.round((29 - text.length) / 2));
+  return `${pad}<b>${escapeHtml(text)}</b>\n${pad}${"━".repeat(text.length)}`;
 }
 
 function profileCaption(profile) {
@@ -331,8 +329,7 @@ function profileCaption(profile) {
     : `<b>Вік:</b> ${clean(profile.age)}`;
   const bio = profile.bio || profile.description || "";
   return [
-    centeredTitle("Мій профіль"),
-    DIVIDER,
+    titleBlock("Мій профіль"),
     `<b>Ім’я:</b> ${clean(profile.name)}`,
     ageLine,
     `<b>Стать:</b> ${clean(profile.gender)}`,
@@ -380,7 +377,7 @@ async function showSurvey(env, chatId, userId, prefix = "") {
   if (!answers.length) {
     await telegram(env, "sendMessage", {
       chat_id: chatId,
-      text: `${prefix}${centeredTitle("Моя анкета")}\n${DIVIDER}\n\nАнкета ще не заповнена.`,
+      text: `${prefix}${titleBlock("Моя анкета")}\n\nАнкета ще не заповнена.`,
       parse_mode: "HTML",
       reply_markup: { inline_keyboard: [
         [{ text: "Заповнити анкету", callback_data: "survey_start" }],
@@ -389,7 +386,7 @@ async function showSurvey(env, chatId, userId, prefix = "") {
     });
     return;
   }
-  const header = `${prefix}${centeredTitle("Моя анкета")}\n${DIVIDER}`;
+  const header = `${prefix}${titleBlock("Моя анкета")}`;
   const blocks = answers.map((item, i) => `<b>${i + 1}. ${escapeHtml(item.question)}</b>\n${escapeHtml(item.answer)}`);
   await telegram(env, "sendMessage", { chat_id: chatId, text: [header, ...blocks].join("\n\n"), parse_mode: "HTML", reply_markup: SURVEY_BUTTONS });
 }
