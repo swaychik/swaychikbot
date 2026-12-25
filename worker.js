@@ -312,12 +312,15 @@ async function persistProfile(env, userId, profile) {
   await env.PROFILES.delete(`state:${userId}`);
 }
 
-// Title + divider block, left-aligned. Telegram HTML has no real text
-// centering, and invisible braille pads render with different widths on
-// different phones (causing wraps), so we keep it simple and stable:
-// bold title, solid divider exactly as long as the title.
+// Title + divider block: title centered (simulated with invisible
+// braille blanks, may differ slightly per device), solid divider of
+// fixed full width directly underneath, in one block.
 function titleBlock(text) {
-  return `<b>${escapeHtml(text)}</b>\n${"━".repeat(text.length)}`;
+  const width = 29;
+  const pad = "\u2800".repeat(
+    Math.max(0, Math.floor((width - text.length) / 2) - 1)
+  );
+  return `${pad}<b>${escapeHtml(text)}</b>\n${"━".repeat(width)}`;
 }
 
 function profileCaption(profile) {
