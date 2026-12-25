@@ -15,6 +15,24 @@ async function sendMainMenu(env, chatId, text) {
   await telegram(env, "sendMessage", { chat_id: chatId, text, reply_markup: MAIN_MENU });
 }
 
+// Bump this whenever the bottom keyboard layout changes. Existing users
+// are migrated automatically (see ensureMainMenu) without /start.
+const BOT_VERSION = "menu-v2-2buttons";
+
+// Sends the new two-button bottom menu once per user per BOT_VERSION.
+// A reply keyboard replaces the keyboard currently shown by the client,
+// so this removes the old "Скинути профіль" / "Скинути анкету" buttons.
+async function ensureMainMenu(env, chatId, userId) {
+  try {
+    const seen = await env.PROFILES.get(`menu:${userId}`);
+    if (seen === BOT_VERSION) return;
+    await sendMainMenu(env, chatId, "Меню оновлено. Внизу доступні лише кнопки «Мій профіль» та «Моя анкета».");
+    await env.PROFILES.put(`menu:${userId}`, BOT_VERSION);
+  } catch (error) {
+    console.error("ensureMainMenu failed:", error);
+  }
+}
+
 // Inline buttons shown right under the profile card.
 const PROFILE_BUTTONS = {
   inline_keyboard: [
@@ -585,10 +603,9 @@ export default {
         const userId = callback.from?.id;
         if (!chatId || !userId) return new Response("ok");
         await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
-        // Refresh the bottom keyboard on every button tap: this replaces the
-        // old keyboard ("Скинути профіль" / "Скинути анкету") with the new
-        // two-button menu in the user's client right away.
-        try { await sendMainMenu(env, chatId, "Меню оновлено."); } catch {}
+        // One-time migration: replace the old bottom keyboard (with reset
+        // buttons) by the new two-button menu.
+        await ensureMainMenu(env, chatId, userId);
 
         if (data === "cancel_reset") {
           await telegram(env, "sendMessage", { chat_id: chatId, text: "Дію скасовано.", reply_markup: MAIN_MENU });
@@ -771,6 +788,8 @@ export default {
       const chatId = message.chat.id;
       const userId = message.from.id;
       const text = message.text?.trim() || "";
+      // Migrate old keyboards (with reset buttons) to the new two-button menu.
+      await ensureMainMenu(env, chatId, userId);
 
       if (/^\/menu(?:@\w+)?(?:\s|$)/i.test(text)) {
         await sendMainMenu(env, chatId, "Меню доступне внизу екрана.");
