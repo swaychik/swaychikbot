@@ -1,32 +1,39 @@
 const START_TEXT = "Створення профілю\nЯк тебе називати?";
-const MAIN_MENU = {
-  keyboard: [
-    [{ text: "Мій профіль" }],
-    [{ text: "Моя анкета" }],
-  ],
-  resize_keyboard: true,
-  is_persistent: true,
-};
+// The bottom reply keyboard is removed entirely: on iOS Telegram hides
+// both the panel and its reopen icon for one_time_keyboard, so a reply
+// keyboard cannot show on demand and hide after a tap. Instead, the
+// profile/survey live in the "Меню" button next to the input field as
+// /profile and /survey commands (registered via setMyCommands below).
+// Nothing pops up automatically; the user opens the menu themselves.
+const MAIN_MENU = { remove_keyboard: true };
 
-// Sends the bottom menu with only two buttons. Sending a reply keyboard
-// replaces whatever keyboard the client currently shows, so old buttons
-// ("Скинути профіль" / "Скинути анкету") disappear after any bot reply.
+const BOT_COMMANDS = [
+  { command: "start", description: "Почати або створити профіль" },
+  { command: "profile", description: "Мій профіль" },
+  { command: "survey", description: "Моя анкета" },
+  { command: "menu", description: "Меню бота" },
+];
+
+// Sends a message with ReplyKeyboardRemove, which clears any bottom
+// reply keyboard the client currently shows (including the old
+// "Скинути профіль" / "Скинути анкету" buttons).
 async function sendMainMenu(env, chatId, text) {
   await telegram(env, "sendMessage", { chat_id: chatId, text, reply_markup: MAIN_MENU });
 }
 
 // Bump this whenever the bottom keyboard layout changes. Existing users
 // are migrated automatically (see ensureMainMenu) without /start.
-const BOT_VERSION = "menu-v5-persistent"; // bump to force bottom-menu resend; also shown in /menu reply
+const BOT_VERSION = "menu-v6-commands"; // bump to force bottom-menu resend; also shown in /menu reply
 
-// Sends the new two-button bottom menu once per user per BOT_VERSION.
-// A reply keyboard replaces the keyboard currently shown by the client,
-// so this removes the old "Скинути профіль" / "Скинути анкету" buttons.
+// Once per user per BOT_VERSION: register the bot commands for the
+// "Меню" button next to the input field and remove the old bottom
+// reply keyboard, so nothing pops up automatically.
 async function ensureMainMenu(env, chatId, userId) {
   try {
     const seen = await env.PROFILES.get(`menu:${userId}`);
     if (seen === BOT_VERSION) return;
-    await sendMainMenu(env, chatId, "Меню оновлено. Внизу доступні лише кнопки «Мій профіль» та «Моя анкета».");
+    await telegram(env, "setMyCommands", { commands: BOT_COMMANDS });
+    await sendMainMenu(env, chatId, "Меню оновлено. Тепер «Мій профіль» і «Моя анкета» відкриваються кнопкою «Меню» біля поля повідомлення.");
     await env.PROFILES.put(`menu:${userId}`, BOT_VERSION);
   } catch (error) {
     console.error("ensureMainMenu failed:", error);
@@ -34,7 +41,8 @@ async function ensureMainMenu(env, chatId, userId) {
 }
 
 // Inline buttons shown right under the profile card.
-// "Моя анкета" is not duplicated here: it is already in the bottom menu.
+// "Моя анкета" is not duplicated here: it is in the "Меню" button
+// next to the input field as the /survey command.
 const PROFILE_BUTTONS = {
   inline_keyboard: [
     [{ text: "Редагувати профіль", callback_data: "edit_profile_menu" }],
@@ -575,7 +583,7 @@ async function saveSurveyAnswer(env, chatId, userId, state, choice, customAnswer
     await env.PROFILES.delete(`state:${userId}`);
     await telegram(env, "sendMessage", {
       chat_id: chatId,
-      text: "Дякую, анкету знайомств заповнено. Меню доступне внизу екрана.",
+      text: "Дякую, анкету знайомств заповнено. Профіль і анкету відкривай кнопкою «Меню» біля поля повідомлення.",
       reply_markup: MAIN_MENU,
     });
     return;
@@ -609,8 +617,8 @@ export default {
         const userId = callback.from?.id;
         if (!chatId || !userId) return new Response("ok");
         await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
-        // One-time migration: replace the old bottom keyboard (with reset
-        // buttons) by the new two-button menu.
+        // One-time migration: register bot commands and remove the old
+        // bottom keyboard (with reset buttons).
         await ensureMainMenu(env, chatId, userId);
 
         if (data === "cancel_reset") {
@@ -794,11 +802,11 @@ export default {
       const chatId = message.chat.id;
       const userId = message.from.id;
       const text = message.text?.trim() || "";
-      // Migrate old keyboards (with reset buttons) to the new two-button menu.
+      // Register bot commands and remove old keyboards (with reset buttons).
       await ensureMainMenu(env, chatId, userId);
 
       if (/^\/menu(?:@\w+)?(?:\s|$)/i.test(text)) {
-        await sendMainMenu(env, chatId, `Меню доступне внизу екрана. Версія бота: ${BOT_VERSION}`);
+        await sendMainMenu(env, chatId, `Меню бота: натисни кнопку «Меню» біля поля повідомлення і обери «Мій профіль» або «Моя анкета». Версія бота: ${BOT_VERSION}`);
         return new Response("ok");
       }
 
@@ -809,8 +817,8 @@ export default {
         return new Response("ok");
       }
 
-      // Bottom menu buttons: open the card/survey directly, with no extra
-      // pop-up messages. The two-button keyboard stays as is.
+      // Menu commands/buttons: open the card/survey directly, with no
+      // extra pop-up messages. Old bottom-button texts still work.
       if (text === "Мій профіль" || /^\/profile(?:@\w+)?(?:\s|$)/i.test(text)) {
         await showProfile(env, chatId, userId);
         return new Response("ok");
