@@ -5,7 +5,15 @@ const MAIN_MENU = {
     [{ text: "Моя анкета" }],
   ],
   resize_keyboard: true,
+  is_persistent: true,
 };
+
+// Sends the bottom menu with only two buttons. Sending a reply keyboard
+// replaces whatever keyboard the client currently shows, so old buttons
+// ("Скинути профіль" / "Скинути анкету") disappear after any bot reply.
+async function sendMainMenu(env, chatId, text) {
+  await telegram(env, "sendMessage", { chat_id: chatId, text, reply_markup: MAIN_MENU });
+}
 
 // Inline buttons shown right under the profile card.
 const PROFILE_BUTTONS = {
@@ -259,7 +267,11 @@ async function telegram(env, method, payload) {
     headers: { "content-type": "application/json" },
     body: JSON.stringify(payload),
   });
-  if (!response.ok) throw new Error(`Telegram API ${method} failed`);
+  if (!response.ok) {
+    let details = "";
+    try { details = (await response.clone().json())?.description || ""; } catch {}
+    throw new Error(`Telegram API ${method} failed ${details}`.trim());
+  }
   return response.json();
 }
 
@@ -270,8 +282,14 @@ async function getProfile(env, userId) {
 }
 
 async function persistProfile(env, userId, profile) {
+  // KV is the source of truth for the bot UI: save there first, so a
+  // Firestore failure can never silently break editing in Telegram.
   await env.PROFILES.put(`profile:${userId}`, JSON.stringify(profile));
-  await saveProfileToFirebase(env, profile);
+  try {
+    await saveProfileToFirebase(env, profile);
+  } catch (error) {
+    console.error("Firestore save failed (KV kept):", error);
+  }
   await env.PROFILES.delete(`state:${userId}`);
 }
 
@@ -296,7 +314,7 @@ function profileCaption(profile) {
 async function showProfile(env, chatId, userId) {
   const profile = await getProfile(env, userId);
   if (!profile) {
-    await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль ще не створено. Надішли /start, щоб почати.", reply_markup: MAIN_MENU });
+    await sendMainMenu(env, chatId, "Профіль ще не створено. Надішли /start, щоб почати.");
     return;
   }
   const photo = profile.photo_file_id || profile.photo_url;
@@ -325,7 +343,7 @@ async function showProfile(env, chatId, userId) {
 async function showSurvey(env, chatId, userId, prefix = "") {
   const profile = await getProfile(env, userId);
   if (!profile) {
-    await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль ще не створено. Надішли /start, щоб почати.", reply_markup: MAIN_MENU });
+    await sendMainMenu(env, chatId, "Профіль ще не створено. Надішли /start, щоб почати.");
     return;
   }
   const answers = Array.isArray(profile.survey) ? profile.survey : [];
@@ -529,7 +547,7 @@ async function saveSurveyAnswer(env, chatId, userId, state, choice, customAnswer
   state.surveyIndex += 1;
   if (state.surveyIndex >= SURVEY.length) {
     await env.PROFILES.put(`profile:${userId}`, JSON.stringify(state.profile));
-    await saveProfileToFirebase(env, state.profile);
+    try { await saveProfileToFirebase(env, state.profile); } catch (error) { console.error("Firestore save failed (KV kept):", error); }
     await env.PROFILES.delete(`state:${userId}`);
     await telegram(env, "sendMessage", {
       chat_id: chatId,
@@ -567,6 +585,10 @@ export default {
         const userId = callback.from?.id;
         if (!chatId || !userId) return new Response("ok");
         await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
+        // Refresh the bottom keyboard on every button tap: this replaces the
+        // old keyboard ("Скинути профіль" / "Скинути анкету") with the new
+        // two-button menu in the user's client right away.
+        try { await sendMainMenu(env, chatId, "Меню оновлено."); } catch {}
 
         if (data === "cancel_reset") {
           await telegram(env, "sendMessage", { chat_id: chatId, text: "Дію скасовано.", reply_markup: MAIN_MENU });
@@ -604,7 +626,7 @@ export default {
             return new Response("ok");
           }
           activeSurvey.survey = [];
-          await saveProfileToFirebase(env, activeSurvey);
+          try { await saveProfileToFirebase(env, activeSurvey); } catch (error) { console.error("Firestore save failed (KV kept):", error); }
           await env.PROFILES.put(`profile:${userId}`, JSON.stringify(activeSurvey));
           await env.PROFILES.put(`state:${userId}`, JSON.stringify({ step: "survey", surveyIndex: 0, profile: activeSurvey }));
           await telegram(env, "sendMessage", {
@@ -750,6 +772,11 @@ export default {
       const userId = message.from.id;
       const text = message.text?.trim() || "";
 
+      if (/^\/menu(?:@\w+)?(?:\s|$)/i.test(text)) {
+        await sendMainMenu(env, chatId, "Меню доступне внизу екрана.");
+        return new Response("ok");
+      }
+
       if (/^\/start(?:@\w+)?(?:\s|$)/i.test(text)) {
         const state = { step: "name", profile: { telegram_user_id: userId } };
         await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
@@ -757,25 +784,31 @@ export default {
         return new Response("ok");
       }
 
-      if (text === "Мій профіль" || text === " Мій профіль" || /^\/profile(?:@\w+)?(?:\s|$)/i.test(text)) {
+      // Bottom menu (new two-button keyboard). Sent first so the client's
+      // old keyboard with reset buttons is replaced immediately.
+      if (text === "Мій профіль" || /^\/profile(?:@\w+)?(?:\s|$)/i.test(text)) {
+        await sendMainMenu(env, chatId, "Меню доступне внизу екрана.");
         await showProfile(env, chatId, userId);
         return new Response("ok");
       }
-      if (text === "Моя анкета" || text === " Моя анкета" || /^\/survey(?:@\w+)?(?:\s|$)/i.test(text)) {
+      if (text === "Моя анкета" || /^\/survey(?:@\w+)?(?:\s|$)/i.test(text)) {
+        await sendMainMenu(env, chatId, "Меню доступне внизу екрана.");
         await showSurvey(env, chatId, userId);
         return new Response("ok");
       }
-      if (text === "Скинути профіль" || /^\/reset_profile(?:@\w+)?(?:\s|$)/i.test(text)) {
-        await requestResetConfirmation(env, chatId, "profile");
-        return new Response("ok");
-      }
-      if (text === "Скинути анкету" || /^\/reset_survey(?:@\w+)?(?:\s|$)/i.test(text)) {
-        await requestResetConfirmation(env, chatId, "survey");
+      // Old reset buttons from previous keyboards: do not open reset dialogs.
+      // Just refresh the menu (removes those buttons from the client).
+      if (text === "Скинути профіль" || text === "Скинути анкету" || /^\/reset_profile(?:@\w+)?(?:\s|$)/i.test(text) || /^\/reset_survey(?:@\w+)?(?:\s|$)/i.test(text)) {
+        await sendMainMenu(env, chatId, "Меню оновлено. Тепер доступні лише кнопки «Мій профіль» та «Моя анкета».");
         return new Response("ok");
       }
 
       const state = await env.PROFILES.get(`state:${userId}`, "json");
-      if (!state) return new Response("ok");
+      if (!state) {
+        // Idle user: make sure the new two-button bottom menu is shown.
+        await sendMainMenu(env, chatId, "Меню доступне внизу екрана.");
+        return new Response("ok");
+      }
 
       if (state.step === "edit") {
         const field = state.editField;
@@ -789,7 +822,7 @@ export default {
           state.profile.photo_url = storedPhoto.photo_url;
           state.profile.photo_public_id = storedPhoto.photo_public_id;
           await persistProfile(env, userId, state.profile);
-          await telegram(env, "sendMessage", { chat_id: chatId, text: "Фото оновлено." });
+          await sendMainMenu(env, chatId, "Фото оновлено.");
           await showProfile(env, chatId, userId);
           return new Response("ok");
         }
@@ -816,7 +849,7 @@ export default {
         } else if (field === "location") state.profile.location = text.slice(0, 120);
         else if (field === "bio") setBio(state.profile, text.slice(0, 400));
         await persistProfile(env, userId, state.profile);
-        await telegram(env, "sendMessage", { chat_id: chatId, text: "Зміни збережено." });
+        await sendMainMenu(env, chatId, "Зміни збережено.");
         await showProfile(env, chatId, userId);
         return new Response("ok");
       }
