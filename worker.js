@@ -312,15 +312,12 @@ async function persistProfile(env, userId, profile) {
   await env.PROFILES.delete(`state:${userId}`);
 }
 
-// Title + divider block: title centered (simulated with invisible
-// braille blanks, may differ slightly per device), solid divider of
-// fixed full width directly underneath, in one block.
-function titleBlock(text) {
-  const width = 29;
-  const pad = "\u2800".repeat(
-    Math.max(0, Math.floor((width - text.length) / 2) - 1)
-  );
-  return `${pad}<b>${escapeHtml(text)}</b>\n${"━".repeat(width)}`;
+// Title + divider block: the pad applies ONLY to the title (centering
+// is simulated with invisible braille blanks); the divider has a fixed
+// length and starts at the left edge, so it never shifts with the pad.
+function titleBlock(text, padCount = 6, lineLength = 14) {
+  const pad = "\u2800".repeat(padCount);
+  return `${pad}<b>${escapeHtml(text)}</b>\n${"━".repeat(lineLength)}`;
 }
 
 function profileCaption(profile) {
@@ -379,7 +376,7 @@ async function showSurvey(env, chatId, userId, prefix = "") {
   if (!answers.length) {
     await telegram(env, "sendMessage", {
       chat_id: chatId,
-      text: `${prefix}${titleBlock("Моя анкета")}\n\nАнкета ще не заповнена.`,
+      text: `${prefix}${titleBlock("Моя анкета", 7, 15)}\n\nАнкета ще не заповнена.`,
       parse_mode: "HTML",
       reply_markup: { inline_keyboard: [
         [{ text: "Заповнити анкету", callback_data: "survey_start" }],
@@ -388,7 +385,7 @@ async function showSurvey(env, chatId, userId, prefix = "") {
     });
     return;
   }
-  const header = `${prefix}${titleBlock("Моя анкета")}`;
+  const header = `${prefix}${titleBlock("Моя анкета", 7, 15)}`;
   const blocks = answers.map((item, i) => `<b>${i + 1}. ${escapeHtml(item.question)}</b>\n${escapeHtml(item.answer)}`);
   await telegram(env, "sendMessage", { chat_id: chatId, text: [header, ...blocks].join("\n\n"), parse_mode: "HTML", reply_markup: SURVEY_BUTTONS });
 }
