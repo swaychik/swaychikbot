@@ -17,7 +17,7 @@ async function sendMainMenu(env, chatId, text) {
 
 // Bump this whenever the bottom keyboard layout changes. Existing users
 // are migrated automatically (see ensureMainMenu) without /start.
-const BOT_VERSION = "menu-v2-2buttons";
+const BOT_VERSION = "menu-v3-centered"; // bump to force bottom-menu resend; also shown in /menu reply
 
 // Sends the new two-button bottom menu once per user per BOT_VERSION.
 // A reply keyboard replaces the keyboard currently shown by the client,
@@ -313,11 +313,12 @@ async function persistProfile(env, userId, profile) {
 }
 
 // Title + divider block, centered as one unit.
-// Card text width is ~29 characters, so the center is at 14.5.
-// Each title gets its own pad so title and divider (same width as the
-// title) share the exact same center. The divider is solid.
+// Measured on a real phone screenshot: card text area is ~29 chars wide
+// (center at char 14.5). Bold Cyrillic glyphs render wider than the
+// invisible braille pad, so the pad is reduced by 2 to land the visual
+// center exactly in the middle. Divider width = title width (solid).
 function titleBlock(text) {
-  const pad = "\u2800".repeat(Math.round((29 - text.length) / 2));
+  const pad = "\u2800".repeat(Math.max(0, Math.round((29 - text.length) / 2) - 2));
   return `${pad}<b>${escapeHtml(text)}</b>\n${pad}${"━".repeat(text.length)}`;
 }
 
@@ -799,7 +800,7 @@ export default {
       await ensureMainMenu(env, chatId, userId);
 
       if (/^\/menu(?:@\w+)?(?:\s|$)/i.test(text)) {
-        await sendMainMenu(env, chatId, "Меню доступне внизу екрана.");
+        await sendMainMenu(env, chatId, `Меню доступне внизу екрана. Версія бота: ${BOT_VERSION}`);
         return new Response("ok");
       }
 
