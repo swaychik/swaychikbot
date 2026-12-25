@@ -34,19 +34,20 @@ async function ensureMainMenu(env, chatId, userId) {
 }
 
 // Inline buttons shown right under the profile card.
+// "Моя анкета" is not duplicated here: it is already in the bottom menu.
 const PROFILE_BUTTONS = {
   inline_keyboard: [
     [{ text: "Редагувати профіль", callback_data: "edit_profile_menu" }],
-    [{ text: "Моя анкета", callback_data: "show_survey" }],
     [{ text: "Видалити профіль", callback_data: "delete_profile_request" }],
   ],
 };
 
+// Inline buttons under the survey view.
+// Deleting the profile belongs to the profile, not the survey.
 const SURVEY_BUTTONS = {
   inline_keyboard: [
     [{ text: "Редагувати анкету", callback_data: "edit_survey_menu" }],
     [{ text: "Мій профіль", callback_data: "show_profile" }],
-    [{ text: "Видалити профіль", callback_data: "delete_profile_request" }],
   ],
 };
 
@@ -318,9 +319,10 @@ function profileCaption(profile) {
     ? `<b>Дата народження:</b> <b>${clean(birth)}</b>`
     : `<b>Вік:</b> ${clean(profile.age)}`;
   const bio = profile.bio || profile.description || "";
-  // Centered title: invisible braille blanks pad the title to the middle.
+  // Centered title: invisible braille blanks pad the title toward the
+  // middle, kept short enough that "Мій профіль" stays on one line.
   // The divider line sits immediately under the title (no blank line).
-  const titlePad = "\u2800".repeat(14);
+  const titlePad = "\u2800".repeat(9);
   return [
     `${titlePad}<b>Мій профіль</b>`,
     "━━━━━━━━━━━━━━",
