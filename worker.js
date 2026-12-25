@@ -42,12 +42,12 @@ const PROFILE_BUTTONS = {
   ],
 };
 
-// Inline buttons under the survey view.
-// Deleting the profile belongs to the profile, not the survey.
+// Inline buttons under the survey view: edit the survey, or go back
+// to the profile. Deleting the profile belongs to the profile.
 const SURVEY_BUTTONS = {
   inline_keyboard: [
     [{ text: "Редагувати анкету", callback_data: "edit_survey_menu" }],
-    [{ text: "Мій профіль", callback_data: "show_profile" }],
+    [{ text: "Назад", callback_data: "show_profile" }],
   ],
 };
 
@@ -377,7 +377,7 @@ async function showSurvey(env, chatId, userId, prefix = "") {
       parse_mode: "HTML",
       reply_markup: { inline_keyboard: [
         [{ text: "Заповнити анкету", callback_data: "survey_start" }],
-        [{ text: "Мій профіль", callback_data: "show_profile" }],
+        [{ text: "Назад", callback_data: "show_profile" }],
       ] },
     });
     return;
