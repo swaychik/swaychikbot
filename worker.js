@@ -121,6 +121,30 @@ function setBio(profile, value) {
   profile.description = value;
 }
 
+// Interests offered in the profile (no emojis). Each category has a
+// short id used in callback_data ("interest:<categoryId>:<index>").
+const INTEREST_CATEGORIES = [
+  { id: "games", title: "Ігри та технології", items: ["Мобільні ігри", "Комп’ютерні ігри", "PlayStation", "Xbox", "Minecraft", "Roblox", "PUBG", "Call of Duty", "Standoff 2", "Genshin Impact", "Кіберспорт", "Програмування", "Розробка ботів", "Штучний інтелект", "Технології"] },
+  { id: "movies", title: "Кіно та розваги", items: ["Фільми", "Серіали", "Аніме", "Мультфільми", "Комедії", "Романтика", "Фантастика", "Детективи", "Дорами", "Netflix", "Marvel", "DC", "Документалістика", "Кінокритика", "Відеоблоги"] },
+  { id: "travel", title: "Подорожі та світ", items: ["Подорожі", "Іноземні мови", "Європа", "Азія", "Японія", "Південна Корея", "Америка", "Моря та океани", "Гори", "Природа", "Міські прогулянки", "Кемпінг"] },
+  { id: "creative", title: "Творчість", items: ["Фотографія", "Відеомонтаж", "Дизайн", "Малювання", "Графіка", "Анімація", "3D-моделювання", "Створення контенту", "Письменництво", "Поезія", "Архітектура", "Мода"] },
+  { id: "sport", title: "Спорт та активність", items: ["Фітнес", "Тренажерний зал", "Футбол", "Баскетбол", "Волейбол", "Плавання", "Велосипед", "Мотоцикли", "Автомобілі", "Прогулянки", "Біг", "Єдиноборства", "Екстремальний спорт"] },
+  { id: "animals", title: "Тварини та природа", items: ["Коти", "Собаки", "Коні", "Птахи", "Акваріуми", "Домашні тварини", "Ліс", "Садівництво", "Квіти", "Догляд за рослинами"] },
+  { id: "food", title: "Їжа та кулінарія", items: ["Приготування їжі", "Випічка", "Піца", "Суші", "Солодощі", "Кава", "Чай", "Дегустації", "Ресторани", "Національні кухні"] },
+  { id: "social", title: "Спілкування та характер", items: ["Щирі розмови", "Гумор", "Меми", "Флірт", "Романтика", "Ніжність", "Довгі переписки", "Нічні розмови", "Психологія", "Саморозвиток", "Філософія", "Нові знайомства", "Глибокі розмови", "Спільні прогулянки", "Домашній затишок"] },
+  { id: "study", title: "Навчання та розвиток", items: ["Історія", "Наука", "Астрономія", "Географія", "Підприємництво", "Бізнес", "Фінанси", "Читання", "Освіта", "Вивчення мов"] },
+];
+
+const INTEREST_LIMIT = 20;
+
+function profileInterests(profile) {
+  return Array.isArray(profile?.interests) ? profile.interests.filter((item) => typeof item === "string" && item.trim()) : [];
+}
+
+function interestCategory(id) {
+  return INTEREST_CATEGORIES.find((category) => category.id === id) || null;
+}
+
 const SURVEY = [
   { q: "Який відпочинок тобі найбільше подобається?", a: ["Спокійний вечір удома.", "Прогулянки та подорожі.", "Зустрічі з друзями.", "Нові враження та пригоди.", "Інше."] },
   { q: "Що для тебе найважливіше в людині?", a: ["Чесність.", "Доброта.", "Почуття гумору.", "Розуміння та підтримка.", "Інше."] },
@@ -344,6 +368,7 @@ function profileCaption(profile) {
     ? `<b>Дата народження:</b> <b>${clean(birth)}</b>`
     : `<b>Вік:</b> ${clean(profile.age)}`;
   const bio = profile.bio || profile.description || "";
+  const interests = profileInterests(profile);
   return [
     titleBlock("Мій профіль"),
     `<b>Ім’я:</b> ${clean(profile.name)}`,
@@ -351,6 +376,7 @@ function profileCaption(profile) {
     `<b>Стать:</b> ${clean(profile.gender)}`,
     `<b>Звідки:</b> ${clean(profile.location)}`,
     `<b>Про себе:</b> ${bio ? clean(bio) : "—"}`,
+    `<b>Інтереси:</b> ${interests.length ? clean(interests.join(", ")) : "—"}`,
   ].join("\n");
 }
 
@@ -416,6 +442,7 @@ async function sendProfileEditMenu(env, chatId) {
       [{ text: "Ім’я", callback_data: "edit:name" }, { text: "Дата народження", callback_data: "edit:birthdate" }],
       [{ text: "Вік", callback_data: "edit:age" }, { text: "Стать", callback_data: "edit:gender" }],
       [{ text: "Звідки", callback_data: "edit:location" }, { text: "Опис", callback_data: "edit:bio" }],
+      [{ text: "Інтереси", callback_data: "edit:interests" }],
       [{ text: "Фото", callback_data: "edit:photo" }],
       [{ text: "Видалити профіль", callback_data: "delete_profile_request" }],
       [{ text: "Назад до профілю", callback_data: "show_profile" }],
@@ -432,6 +459,51 @@ async function sendDeleteProfileConfirmation(env, chatId) {
       { text: "Так, видалити", callback_data: "confirm_reset_profile" },
       { text: "Скасувати", callback_data: "cancel_delete" },
     ]] },
+  });
+}
+
+function interestsSummary(profile) {
+  const interests = profileInterests(profile);
+  return interests.length ? `Обрано (${interests.length}): ${interests.join(", ")}` : "Нічого не обрано.";
+}
+
+function interestCategoriesKeyboard(profile) {
+  const rows = INTEREST_CATEGORIES.map((category) => {
+    const count = category.items.filter((item) => profileInterests(profile).includes(item)).length;
+    const label = count ? `${category.title} (${count})` : category.title;
+    return [{ text: label, callback_data: `interest_cat:${category.id}` }];
+  });
+  rows.push([{ text: "Готово", callback_data: "interests_done" }]);
+  rows.push([{ text: "Очистити все", callback_data: "interests_clear" }]);
+  return { inline_keyboard: rows };
+}
+
+function interestItemsKeyboard(profile, category) {
+  const selected = profileInterests(profile);
+  const rows = category.items.map((item, index) => {
+    const mark = selected.includes(item) ? "+ " : "";
+    return [{ text: `${mark}${item}`, callback_data: `interest:${category.id}:${index}` }];
+  });
+  rows.push([{ text: "Назад до категорій", callback_data: "interests_menu" }]);
+  rows.push([{ text: "Готово", callback_data: "interests_done" }]);
+  return { inline_keyboard: rows };
+}
+
+async function sendInterestsMenu(env, chatId, profile, intro = "") {
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: `${intro}<b>Інтереси</b>\nОбери категорію, а потім познач пункти кнопками. Можна обрати до ${INTEREST_LIMIT} інтересів.\n${escapeHtml(interestsSummary(profile))}`,
+    parse_mode: "HTML",
+    reply_markup: interestCategoriesKeyboard(profile),
+  });
+}
+
+async function sendInterestCategory(env, chatId, profile, category) {
+  await telegram(env, "sendMessage", {
+    chat_id: chatId,
+    text: `<b>${escapeHtml(category.title)}</b>\nНатискай на пункти, щоб обрати або прибрати. Позначка «+» означає, що інтерес уже вибрано.\n${escapeHtml(interestsSummary(profile))}`,
+    parse_mode: "HTML",
+    reply_markup: interestItemsKeyboard(profile, category),
   });
 }
 
@@ -533,6 +605,7 @@ function question(step) {
   if (step === "location") return "Звідки ти? (необов'язково)";
   if (step === "bio") return "Розкажи трохи про себе\nКілька слів про свої інтереси та хобі — це буде твій опис у профілі. (необов'язково)";
   if (step === "photo") return "Додати фото? (необов'язково)";
+  if (step === "interests") return "Обери свої інтереси кнопками нижче. (необов'язково)";
   return "";
 }
 
@@ -543,6 +616,10 @@ async function sendQuestion(env, chatId, step) {
       { text: "Хлопець", callback_data: "gender:Хлопець" },
       { text: "Дівчина", callback_data: "gender:Дівчина" },
     ]] };
+  } else if (step === "interests") {
+    const profile = { interests: [] };
+    payload.text = `${question(step)}\n${interestsSummary(profile)}`;
+    payload.reply_markup = interestCategoriesKeyboard(profile);
   } else if (["location", "photo", "birthdate", "bio"].includes(step)) {
     payload.reply_markup = { inline_keyboard: [[{ text: "Пропустити", callback_data: `skip:${step}` }]] };
   }
@@ -696,11 +773,12 @@ export default {
         }
         if (data.startsWith("edit:")) {
           const field = data.slice("edit:".length);
-          if (["name", "birthdate", "age", "gender", "location", "bio", "photo"].includes(field)) {
+          if (["name", "birthdate", "age", "gender", "location", "bio", "photo", "interests"].includes(field)) {
             const p = await getProfile(env, userId);
             if (!p) { await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль ще не створено. Надішли /start, щоб почати.", reply_markup: MAIN_MENU }); return new Response("ok"); }
-            await env.PROFILES.put(`state:${userId}`, JSON.stringify({ step: "edit", editField: field, profile: p }));
-            await sendEditPrompt(env, chatId, field, p);
+            await env.PROFILES.put(`state:${userId}`, JSON.stringify({ step: "edit", editField: "interests" === field ? "interests" : field, profile: p }));
+            if (field === "interests") await sendInterestsMenu(env, chatId, p);
+            else await sendEditPrompt(env, chatId, field, p);
           }
           return new Response("ok");
         }
@@ -734,6 +812,61 @@ export default {
             if (st.editField === "birthdate") st.profile.birthdate = "";
             await persistProfile(env, userId, st.profile);
             await showProfile(env, chatId, userId);
+          }
+          return new Response("ok");
+        }
+        if (data.startsWith("interest") || data === "interests_done" || data === "interests_clear" || data === "interests_menu") {
+          const st = await env.PROFILES.get(`state:${userId}`, "json");
+          const inCreate = st?.step === "interests";
+          const inEdit = st?.step === "edit" && st.editField === "interests";
+          if (!inCreate && !inEdit) return new Response("ok");
+          const profile = st.profile;
+          if (!Array.isArray(profile.interests)) profile.interests = [];
+          if (data === "interests_done") {
+            if (inEdit) {
+              await persistProfile(env, userId, profile);
+              await showProfile(env, chatId, userId);
+            } else {
+              await startSurvey(env, chatId, userId, st);
+            }
+            return new Response("ok");
+          }
+          if (data === "interests_clear") {
+            profile.interests = [];
+            if (inCreate) {
+              st.step = "interests";
+              await env.PROFILES.put(`state:${userId}`, JSON.stringify(st));
+            } else {
+              await env.PROFILES.put(`state:${userId}`, JSON.stringify(st));
+            }
+            await sendInterestsMenu(env, chatId, profile, "Інтереси очищено.\n");
+            return new Response("ok");
+          }
+          if (data === "interests_menu") {
+            await sendInterestsMenu(env, chatId, profile);
+            return new Response("ok");
+          }
+          if (data.startsWith("interest_cat:")) {
+            const category = interestCategory(data.slice("interest_cat:".length));
+            if (category) await sendInterestCategory(env, chatId, profile, category);
+            return new Response("ok");
+          }
+          if (data.startsWith("interest:")) {
+            const [, categoryId, indexText] = data.split(":");
+            const category = interestCategory(categoryId);
+            const index = Number(indexText);
+            if (category && Number.isInteger(index) && category.items[index]) {
+              const item = category.items[index];
+              const current = profileInterests(profile);
+              if (current.includes(item)) {
+                profile.interests = current.filter((value) => value !== item);
+              } else if (current.length < INTEREST_LIMIT) {
+                profile.interests = [...current, item];
+              }
+              await env.PROFILES.put(`state:${userId}`, JSON.stringify(st));
+              await sendInterestCategory(env, chatId, profile, category);
+            }
+            return new Response("ok");
           }
           return new Response("ok");
         }
@@ -787,7 +920,10 @@ export default {
           if (skipped === "birthdate") await saveAndAsk(env, chatId, userId, state, "birthdate", "", "age");
           if (skipped === "location") await saveAndAsk(env, chatId, userId, state, "location", "", "bio");
           if (skipped === "bio") { state.profile.description = ""; await saveAndAsk(env, chatId, userId, state, "bio", "", "photo"); }
-          if (skipped === "photo") await startSurvey(env, chatId, userId, state);
+          if (skipped === "photo") {
+            if (!Array.isArray(state.profile.interests)) state.profile.interests = [];
+            await saveAndAsk(env, chatId, userId, state, "interests", state.profile.interests, "interests");
+          }
         } else if (data.startsWith("survey:") && state.step === "survey") {
           const [, indexText, choiceText] = data.split(":");
           const index = Number(indexText);
@@ -935,7 +1071,8 @@ export default {
         const storedPhoto = await uploadProfilePhoto(env, photo, userId);
         state.profile.photo_url = storedPhoto.photo_url;
         state.profile.photo_public_id = storedPhoto.photo_public_id;
-        await startSurvey(env, chatId, userId, state);
+        if (!Array.isArray(state.profile.interests)) state.profile.interests = [];
+        await saveAndAsk(env, chatId, userId, state, "interests", state.profile.interests, "interests");
       } else if (state.step === "survey_other") {
         if (!text) {
           await telegram(env, "sendMessage", { chat_id: chatId, text: "Напиши свій варіант відповіді текстом." });
