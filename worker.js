@@ -335,6 +335,81 @@ async function telegram(env, method, payload) {
   return response.json();
 }
 
+// --- Edit-in-place delivery -------------------------------------------
+// Callback-driven screens edit the message the user tapped on instead
+// of sending a new one, so the chat does not fill up with stale posts.
+// If editing is impossible (old message, text->photo conversion, text
+// too long for a caption, ...), fall back to sending a fresh message
+// and deleting the tapped one.
+function sourceFromMessage(message) {
+  if (!message?.message_id) return null;
+  return { message_id: message.message_id, hasPhoto: Array.isArray(message.photo) && message.photo.length > 0 };
+}
+
+function sourceFromState(state) {
+  if (!state?.promptMessageId) return null;
+  return { message_id: state.promptMessageId, hasPhoto: !!state.promptHasPhoto };
+}
+
+async function deleteMessageQuiet(env, chatId, messageId) {
+  if (!messageId) return;
+  try { await telegram(env, "deleteMessage", { chat_id: chatId, message_id: messageId }); } catch {}
+}
+
+function isNotModified(error) {
+  return String(error?.message || error).toLowerCase().includes("not modified");
+}
+
+async function tryEdit(env, method, payload) {
+  try {
+    await telegram(env, method, payload);
+    return true;
+  } catch (error) {
+    if (isNotModified(error)) return true;
+    console.error(`${method} failed, will send a new message:`, error);
+    return false;
+  }
+}
+
+async function deliverText(env, chatId, source, text, options = {}) {
+  const { parse_mode, reply_markup } = options;
+  const payload = { chat_id: chatId, text };
+  if (parse_mode) payload.parse_mode = parse_mode;
+  if (reply_markup) payload.reply_markup = reply_markup;
+  if (source?.message_id && !reply_markup?.remove_keyboard) {
+    if (source.hasPhoto) {
+      if (text.length <= 1024) {
+        const captionPayload = { chat_id: chatId, message_id: source.message_id, caption: text };
+        if (parse_mode) captionPayload.parse_mode = parse_mode;
+        if (reply_markup) captionPayload.reply_markup = reply_markup;
+        if (await tryEdit(env, "editMessageCaption", captionPayload)) return { message_id: source.message_id };
+      }
+    } else if (await tryEdit(env, "editMessageText", { ...payload, message_id: source.message_id })) {
+      return { message_id: source.message_id };
+    }
+    const sent = await telegram(env, "sendMessage", payload);
+    await deleteMessageQuiet(env, chatId, source.message_id);
+    return sent.result;
+  }
+  const sent = await telegram(env, "sendMessage", payload);
+  return sent.result;
+}
+
+async function deliverPhoto(env, chatId, source, photo, caption, reply_markup) {
+  const cleanCaption = caption.length > 1024 ? caption.slice(0, 1021) + "..." : caption;
+  if (source?.message_id) {
+    const media = { type: "photo", photo, caption: cleanCaption, parse_mode: "HTML" };
+    if (await tryEdit(env, "editMessageMedia", { chat_id: chatId, message_id: source.message_id, media, reply_markup })) {
+      return { message_id: source.message_id };
+    }
+    const sent = await telegram(env, "sendPhoto", { chat_id: chatId, photo, caption: cleanCaption, parse_mode: "HTML", reply_markup });
+    await deleteMessageQuiet(env, chatId, source.message_id);
+    return sent.result;
+  }
+  const sent = await telegram(env, "sendPhoto", { chat_id: chatId, photo, caption: cleanCaption, parse_mode: "HTML", reply_markup });
+  return sent.result;
+}
+
 async function getProfile(env, userId) {
   const savedProfile = await env.PROFILES.get(`profile:${userId}`, "json");
   const state = await env.PROFILES.get(`state:${userId}`, "json");
@@ -380,46 +455,41 @@ function profileCaption(profile) {
   ].join("\n");
 }
 
-async function showProfile(env, chatId, userId) {
+async function showProfile(env, chatId, userId, source = null) {
   const profile = await getProfile(env, userId);
   if (!profile) {
-    await sendMainMenu(env, chatId, "Профіль ще не створено. Надішли /start, щоб почати.");
+    await deliverText(env, chatId, source, "Профіль ще не створено. Надішли /start, щоб почати.", { reply_markup: MAIN_MENU });
     return;
   }
   const photo = profile.photo_file_id || profile.photo_url;
   if (!photo) {
-    await telegram(env, "sendMessage", { chat_id: chatId, text: profileCaption(profile), parse_mode: "HTML", reply_markup: PROFILE_BUTTONS });
+    await deliverText(env, chatId, source, profileCaption(profile), { parse_mode: "HTML", reply_markup: PROFILE_BUTTONS });
     return;
   }
-  let caption = profileCaption(profile);
-  if (caption.length > 1024) caption = caption.slice(0, 1021) + "...";
-  const payload = { chat_id: chatId, photo, caption, parse_mode: "HTML", reply_markup: PROFILE_BUTTONS };
   try {
-    await telegram(env, "sendPhoto", payload);
+    await deliverPhoto(env, chatId, source, photo, profileCaption(profile), PROFILE_BUTTONS);
   } catch (error) {
     if (!profile.photo_url || photo === profile.photo_url) {
-      await telegram(env, "sendMessage", { chat_id: chatId, text: profileCaption(profile), parse_mode: "HTML", reply_markup: PROFILE_BUTTONS });
+      await deliverText(env, chatId, source, profileCaption(profile), { parse_mode: "HTML", reply_markup: PROFILE_BUTTONS });
       return;
     }
     try {
-      await telegram(env, "sendPhoto", { ...payload, photo: profile.photo_url });
+      await deliverPhoto(env, chatId, null, profile.photo_url, profileCaption(profile), PROFILE_BUTTONS);
     } catch {
-      await telegram(env, "sendMessage", { chat_id: chatId, text: profileCaption(profile), parse_mode: "HTML", reply_markup: PROFILE_BUTTONS });
+      await deliverText(env, chatId, source, profileCaption(profile), { parse_mode: "HTML", reply_markup: PROFILE_BUTTONS });
     }
   }
 }
 
-async function showSurvey(env, chatId, userId, prefix = "") {
+async function showSurvey(env, chatId, userId, prefix = "", source = null) {
   const profile = await getProfile(env, userId);
   if (!profile) {
-    await sendMainMenu(env, chatId, "Профіль ще не створено. Надішли /start, щоб почати.");
+    await deliverText(env, chatId, source, "Профіль ще не створено. Надішли /start, щоб почати.", { reply_markup: MAIN_MENU });
     return;
   }
   const answers = Array.isArray(profile.survey) ? profile.survey : [];
   if (!answers.length) {
-    await telegram(env, "sendMessage", {
-      chat_id: chatId,
-      text: `${prefix}${titleBlock("Моя анкета", 7, 15)}\n\nАнкета ще не заповнена.`,
+    await deliverText(env, chatId, source, `${prefix}${titleBlock("Моя анкета", 7, 15)}\n\nАнкета ще не заповнена.`, {
       parse_mode: "HTML",
       reply_markup: { inline_keyboard: [
         [{ text: "Заповнити анкету", callback_data: "survey_start" }],
@@ -430,13 +500,11 @@ async function showSurvey(env, chatId, userId, prefix = "") {
   }
   const header = `${prefix}${titleBlock("Моя анкета", 7, 15)}`;
   const blocks = answers.map((item, i) => `<b>${i + 1}. ${escapeHtml(item.question)}</b>\n${escapeHtml(item.answer)}`);
-  await telegram(env, "sendMessage", { chat_id: chatId, text: [header, ...blocks].join("\n\n"), parse_mode: "HTML", reply_markup: SURVEY_BUTTONS });
+  await deliverText(env, chatId, source, [header, ...blocks].join("\n\n"), { parse_mode: "HTML", reply_markup: SURVEY_BUTTONS });
 }
 
-async function sendProfileEditMenu(env, chatId) {
-  await telegram(env, "sendMessage", {
-    chat_id: chatId,
-    text: "<b>Редагувати профіль</b>\nОбери, що хочеш змінити:",
+async function sendProfileEditMenu(env, chatId, source = null) {
+  return deliverText(env, chatId, source, "<b>Редагувати профіль</b>\nОбери, що хочеш змінити:", {
     parse_mode: "HTML",
     reply_markup: { inline_keyboard: [
       [{ text: "Ім’я", callback_data: "edit:name" }, { text: "Дата народження", callback_data: "edit:birthdate" }],
@@ -450,10 +518,8 @@ async function sendProfileEditMenu(env, chatId) {
   });
 }
 
-async function sendDeleteProfileConfirmation(env, chatId) {
-  await telegram(env, "sendMessage", {
-    chat_id: chatId,
-    text: "<b>Видалити профіль?</b>\nПрофіль, відповіді анкети та фото будуть видалені безповоротно.",
+async function sendDeleteProfileConfirmation(env, chatId, source = null) {
+  return deliverText(env, chatId, source, "<b>Видалити профіль?</b>\nПрофіль, відповіді анкети та фото будуть видалені безповоротно.", {
     parse_mode: "HTML",
     reply_markup: { inline_keyboard: [[
       { text: "Так, видалити", callback_data: "confirm_reset_profile" },
@@ -489,107 +555,81 @@ function interestItemsKeyboard(profile, category) {
   return { inline_keyboard: rows };
 }
 
-async function sendInterestsMenu(env, chatId, profile, intro = "") {
-  await telegram(env, "sendMessage", {
-    chat_id: chatId,
-    text: `${intro}<b>Інтереси</b>\nОбери категорію, а потім познач пункти кнопками. Можна обрати до ${INTEREST_LIMIT} інтересів.\n${escapeHtml(interestsSummary(profile))}`,
+async function sendInterestsMenu(env, chatId, profile, intro = "", source = null) {
+  return deliverText(env, chatId, source, `${intro}<b>Інтереси</b>\nОбери категорію, а потім познач пункти кнопками. Можна обрати до ${INTEREST_LIMIT} інтересів.\n${escapeHtml(interestsSummary(profile))}`, {
     parse_mode: "HTML",
     reply_markup: interestCategoriesKeyboard(profile),
   });
 }
 
-async function sendInterestCategory(env, chatId, profile, category) {
-  await telegram(env, "sendMessage", {
-    chat_id: chatId,
-    text: `<b>${escapeHtml(category.title)}</b>\nНатискай на пункти, щоб обрати або прибрати. Позначка «+» означає, що інтерес уже вибрано.\n${escapeHtml(interestsSummary(profile))}`,
+async function sendInterestCategory(env, chatId, profile, category, source = null) {
+  return deliverText(env, chatId, source, `<b>${escapeHtml(category.title)}</b>\nНатискай на пункти, щоб обрати або прибрати. Позначка «+» означає, що інтерес уже вибрано.\n${escapeHtml(interestsSummary(profile))}`, {
     parse_mode: "HTML",
     reply_markup: interestItemsKeyboard(profile, category),
   });
 }
 
-async function sendEditPrompt(env, chatId, field, profile) {
+async function sendEditPrompt(env, chatId, field, profile, source = null) {
   const cancelRow = [{ text: "Скасувати", callback_data: "edit_cancel" }];
   if (field === "name") {
-    await telegram(env, "sendMessage", { chat_id: chatId, text: "Введи нове ім’я:", reply_markup: { inline_keyboard: [cancelRow] } });
+    return deliverText(env, chatId, source, "Введи нове ім’я:", { reply_markup: { inline_keyboard: [cancelRow] } });
   } else if (field === "birthdate") {
-    await telegram(env, "sendMessage", {
-      chat_id: chatId,
-      text: `Введи дату народження у форматі ДД.ММ.РРРР (наприклад, 15.06.2002).\nЗараз: ${birthdateAgeText(profile.birthdate) || "—"}`,
-      reply_markup: { inline_keyboard: [[{ text: "Очистити дату", callback_data: "edit_clear" }], cancelRow] },
-    });
+    return deliverText(env, chatId, source, `Введи дату народження у форматі ДД.ММ.РРРР (наприклад, 15.06.2002).\nЗараз: ${birthdateAgeText(profile.birthdate) || "—"}`, { reply_markup: { inline_keyboard: [[{ text: "Очистити дату", callback_data: "edit_clear" }], cancelRow] } });
   } else if (field === "age") {
-    await telegram(env, "sendMessage", { chat_id: chatId, text: `Введи свій вік числом від 1 до 120.\nЗараз: ${profile.age ?? "—"}`, reply_markup: { inline_keyboard: [cancelRow] } });
+    return deliverText(env, chatId, source, `Введи свій вік числом від 1 до 120.\nЗараз: ${profile.age ?? "—"}`, { reply_markup: { inline_keyboard: [cancelRow] } });
   } else if (field === "gender") {
-    await telegram(env, "sendMessage", {
-      chat_id: chatId,
-      text: "Обери стать:",
-      reply_markup: { inline_keyboard: [
+    return deliverText(env, chatId, source, "Обери стать:", { reply_markup: { inline_keyboard: [
         [{ text: "Хлопець", callback_data: "edit_gender:Хлопець" }, { text: "Дівчина", callback_data: "edit_gender:Дівчина" }],
         cancelRow,
-      ] },
-    });
+      ] } });
   } else if (field === "location") {
-    await telegram(env, "sendMessage", {
-      chat_id: chatId,
-      text: `Введи, звідки ти.\nЗараз: ${profile.location || "—"}`,
-      reply_markup: { inline_keyboard: [[{ text: "Очистити", callback_data: "edit_clear" }], cancelRow] },
-    });
+    return deliverText(env, chatId, source, `Введи, звідки ти.\nЗараз: ${profile.location || "—"}`, { reply_markup: { inline_keyboard: [[{ text: "Очистити", callback_data: "edit_clear" }], cancelRow] } });
   } else if (field === "bio") {
-    await telegram(env, "sendMessage", {
-      chat_id: chatId,
-      text: `Введи новий опис про себе (до 400 символів).\nЗараз: ${profile.bio || profile.description || "—"}`,
-      reply_markup: { inline_keyboard: [[{ text: "Очистити опис", callback_data: "edit_clear" }], cancelRow] },
-    });
+    return deliverText(env, chatId, source, `Введи новий опис про себе (до 400 символів).\nЗараз: ${profile.bio || profile.description || "—"}`, { reply_markup: { inline_keyboard: [[{ text: "Очистити опис", callback_data: "edit_clear" }], cancelRow] } });
   } else if (field === "photo") {
-    await telegram(env, "sendMessage", {
-      chat_id: chatId,
-      text: "Надішли нове фото:",
-      reply_markup: { inline_keyboard: [[{ text: "Видалити фото", callback_data: "edit_remove_photo" }], cancelRow] },
-    });
+    return deliverText(env, chatId, source, "Надішли нове фото:", { reply_markup: { inline_keyboard: [[{ text: "Видалити фото", callback_data: "edit_remove_photo" }], cancelRow] } });
   }
 }
 
-async function sendSurveyEditMenu(env, chatId) {
+async function sendSurveyEditMenu(env, chatId, source = null) {
   const rows = SURVEY.map((item, i) => [{ text: `${i + 1}. ${item.q.slice(0, 38)}`, callback_data: `survey_edit:${i}` }]);
   rows.push([{ text: "Заповнити анкету заново", callback_data: "survey_start" }]);
   rows.push([{ text: "Назад до анкети", callback_data: "show_survey" }]);
-  await telegram(env, "sendMessage", {
-    chat_id: chatId,
-    text: "<b>Редагувати анкету</b>\nОбери питання, яке хочеш змінити:",
+  return deliverText(env, chatId, source, "<b>Редагувати анкету</b>\nОбери питання, яке хочеш змінити:", {
     parse_mode: "HTML",
     reply_markup: { inline_keyboard: rows },
   });
 }
 
-async function sendSurveyEditQuestion(env, chatId, index) {
+async function sendSurveyEditQuestion(env, chatId, index, source = null) {
   const item = SURVEY[index];
   const buttons = item.a.map((answer, choice) => ({
     text: answer,
     callback_data: `survey_edit_answer:${index}:${choice}`,
   }));
   buttons.push({ text: "Скасувати", callback_data: "show_survey" });
-  await telegram(env, "sendMessage", {
-    chat_id: chatId,
-    text: `<b>Редагувати анкету</b>\n${index + 1}. ${escapeHtml(item.q)}`,
+  return deliverText(env, chatId, source, `<b>Редагувати анкету</b>\n${index + 1}. ${escapeHtml(item.q)}`, {
     parse_mode: "HTML",
     reply_markup: { inline_keyboard: buttons.map((button) => [button]) },
   });
 }
 
-async function startSurveyFromProfile(env, chatId, userId, profile) {
+async function startSurveyFromProfile(env, chatId, userId, profile, source = null) {
   const state = { step: "survey", surveyIndex: 0, profile: { ...profile, survey: [] } };
   await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
-  await telegram(env, "sendMessage", { chat_id: chatId, text: "Заповнюємо анкету заново. Обирай відповіді нижче." });
-  await sendSurveyQuestion(env, chatId, 0);
+  const sent = await sendSurveyQuestion(env, chatId, 0, source);
+  if (sent?.message_id) {
+    state.promptMessageId = sent.message_id;
+    state.promptHasPhoto = false;
+    await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
+  }
 }
 
-async function requestResetConfirmation(env, chatId, kind) {
+async function requestResetConfirmation(env, chatId, kind, source = null) {
   const isProfile = kind === "profile";
-  await telegram(env, "sendMessage", {
-    chat_id: chatId,
-    text: isProfile
+  return deliverText(env, chatId, source, isProfile
       ? "Скинути профіль і видалити його дані та фото? Цю дію не можна скасувати."
-      : "Скинути відповіді анкети та почати її заново? Дані профілю залишаться.",
+      : "Скинути відповіді анкети та почати її заново? Дані профілю залишаться.", {
     reply_markup: { inline_keyboard: [[
       { text: isProfile ? "Так, видалити профіль" : "Так, почати анкету заново", callback_data: `confirm_reset_${kind}` },
       { text: "Скасувати", callback_data: "cancel_reset" },
@@ -609,53 +649,64 @@ function question(step) {
   return "";
 }
 
-async function sendQuestion(env, chatId, step) {
-  const payload = { chat_id: chatId, text: question(step) };
+async function sendQuestion(env, chatId, step, source = null) {
+  let text = question(step);
+  let reply_markup;
   if (step === "gender") {
-    payload.reply_markup = { inline_keyboard: [[
+    reply_markup = { inline_keyboard: [[
       { text: "Хлопець", callback_data: "gender:Хлопець" },
       { text: "Дівчина", callback_data: "gender:Дівчина" },
     ]] };
   } else if (step === "interests") {
     const profile = { interests: [] };
-    payload.text = `${question(step)}\n${interestsSummary(profile)}`;
-    payload.reply_markup = interestCategoriesKeyboard(profile);
+    text = `${question(step)}\n${interestsSummary(profile)}`;
+    reply_markup = interestCategoriesKeyboard(profile);
   } else if (["location", "photo", "birthdate", "bio"].includes(step)) {
-    payload.reply_markup = { inline_keyboard: [[{ text: "Пропустити", callback_data: `skip:${step}` }]] };
+    reply_markup = { inline_keyboard: [[{ text: "Пропустити", callback_data: `skip:${step}` }]] };
   }
-  return telegram(env, "sendMessage", payload);
+  return deliverText(env, chatId, source, text, { reply_markup });
 }
 
-async function sendSurveyQuestion(env, chatId, index) {
+async function sendSurveyQuestion(env, chatId, index, source = null) {
   const item = SURVEY[index];
   const buttons = item.a.map((answer, choice) => ({
     text: answer,
     callback_data: `survey:${index}:${choice}`,
   }));
-  return telegram(env, "sendMessage", {
-    chat_id: chatId,
-    text: `Анкета знайомств\n${index + 1}. ${item.q}`,
+  return deliverText(env, chatId, source, `Анкета знайомств\n${index + 1}. ${item.q}`, {
     reply_markup: { inline_keyboard: buttons.map((button) => [button]) },
   });
 }
 
-async function saveAndAsk(env, chatId, userId, state, key, value, nextStep) {
+async function saveAndAsk(env, chatId, userId, state, key, value, nextStep, source = null) {
   state.profile[key] = value;
   state.step = nextStep;
   await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
-  return sendQuestion(env, chatId, nextStep);
+  const sent = await sendQuestion(env, chatId, nextStep, source || sourceFromState(state));
+  if (sent?.message_id) {
+    state.promptMessageId = sent.message_id;
+    state.promptHasPhoto = false;
+    await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
+  }
+  return sent;
 }
 
-async function startSurvey(env, chatId, userId, state) {
+async function startSurvey(env, chatId, userId, state, source = null) {
   state.step = "survey";
   state.surveyIndex = 0;
   state.profile.survey = [];
   await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
-  await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль створено. Тепер заповни анкету знайомств." });
-  return sendSurveyQuestion(env, chatId, 0);
+  const sent = await sendSurveyQuestion(env, chatId, 0, source || sourceFromState(state));
+  if (sent?.message_id) {
+    state.promptMessageId = sent.message_id;
+    state.promptHasPhoto = false;
+    await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
+  }
+  return sent;
 }
 
-async function saveSurveyAnswer(env, chatId, userId, state, choice, customAnswer = "") {
+async function saveSurveyAnswer(env, chatId, userId, state, choice, customAnswer = "", source = null) {
+  const src = source || sourceFromState(state);
   const index = state.surveyIndex;
   state.profile.survey[index] = {
     question: SURVEY[index].q,
@@ -667,16 +718,17 @@ async function saveSurveyAnswer(env, chatId, userId, state, choice, customAnswer
     await env.PROFILES.put(`profile:${userId}`, JSON.stringify(state.profile));
     try { await saveProfileToFirebase(env, state.profile); } catch (error) { console.error("Firestore save failed (KV kept):", error); }
     await env.PROFILES.delete(`state:${userId}`);
-    await telegram(env, "sendMessage", {
-      chat_id: chatId,
-      text: "Дякую, анкету знайомств заповнено. Профіль і анкету відкривай кнопкою «Меню» біля поля повідомлення.",
-      reply_markup: MAIN_MENU,
-    });
+    await deliverText(env, chatId, src, "Дякую, анкету знайомств заповнено. Профіль і анкету відкривай кнопкою «Меню» біля поля повідомлення.", { reply_markup: MAIN_MENU });
     return;
   }
   state.step = "survey";
   await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
-  await sendSurveyQuestion(env, chatId, state.surveyIndex);
+  const sent = await sendSurveyQuestion(env, chatId, state.surveyIndex, src);
+  if (sent?.message_id) {
+    state.promptMessageId = sent.message_id;
+    state.promptHasPhoto = false;
+    await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
+  }
 }
 
 export default {
@@ -702,13 +754,14 @@ export default {
         const chatId = callback.message?.chat?.id;
         const userId = callback.from?.id;
         if (!chatId || !userId) return new Response("ok");
+        const source = sourceFromMessage(callback.message);
         await telegram(env, "answerCallbackQuery", { callback_query_id: callback.id });
         // One-time migration: register bot commands and remove the old
         // bottom keyboard (with reset buttons).
         await ensureMainMenu(env, chatId, userId);
 
         if (data === "cancel_reset") {
-          await telegram(env, "sendMessage", { chat_id: chatId, text: "Дію скасовано.", reply_markup: MAIN_MENU });
+          await deliverText(env, chatId, source, "Дію скасовано.", { reply_markup: MAIN_MENU });
           return new Response("ok");
         }
         if (data === "confirm_reset_profile") {
@@ -716,7 +769,7 @@ export default {
           const currentState = await env.PROFILES.get(`state:${userId}`, "json");
           const profile = savedProfile || currentState?.profile;
           if (!profile) {
-            await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль не знайдено.", reply_markup: MAIN_MENU });
+            await deliverText(env, chatId, source, "Профіль не знайдено.", { reply_markup: MAIN_MENU });
             return new Response("ok");
           }
           if (profile.photo_public_id) {
@@ -725,11 +778,7 @@ export default {
           await deleteProfileFromFirebase(env, userId);
           await env.PROFILES.delete(`profile:${userId}`);
           await env.PROFILES.delete(`state:${userId}`);
-          await telegram(env, "sendMessage", {
-            chat_id: chatId,
-            text: "Профіль, відповіді анкети та фото видалено. Надішли /start, щоб створити новий профіль.",
-            reply_markup: MAIN_MENU,
-          });
+          await deliverText(env, chatId, source, "Профіль, відповіді анкети та фото видалено. Надішли /start, щоб створити новий профіль.", { reply_markup: MAIN_MENU });
           return new Response("ok");
         }
         if (data === "confirm_reset_survey") {
@@ -739,46 +788,44 @@ export default {
             ? currentState.profile
             : savedProfile;
           if (!activeSurvey) {
-            await telegram(env, "sendMessage", { chat_id: chatId, text: "Спочатку створи профіль командою /start.", reply_markup: MAIN_MENU });
+            await deliverText(env, chatId, source, "Спочатку створи профіль командою /start.", { reply_markup: MAIN_MENU });
             return new Response("ok");
           }
           activeSurvey.survey = [];
           try { await saveProfileToFirebase(env, activeSurvey); } catch (error) { console.error("Firestore save failed (KV kept):", error); }
           await env.PROFILES.put(`profile:${userId}`, JSON.stringify(activeSurvey));
-          await env.PROFILES.put(`state:${userId}`, JSON.stringify({ step: "survey", surveyIndex: 0, profile: activeSurvey }));
-          await telegram(env, "sendMessage", {
-            chat_id: chatId,
-            text: "Відповіді скинуто. Починаємо анкету заново.",
-            reply_markup: MAIN_MENU,
-          });
-          await sendSurveyQuestion(env, chatId, 0);
+          const freshState = { step: "survey", surveyIndex: 0, profile: activeSurvey };
+          await env.PROFILES.put(`state:${userId}`, JSON.stringify(freshState));
+          const sent = await sendSurveyQuestion(env, chatId, 0, source);
+          if (sent?.message_id) { freshState.promptMessageId = sent.message_id; freshState.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(freshState)); }
           return new Response("ok");
         }
-        if (data === "show_profile") { await showProfile(env, chatId, userId); return new Response("ok"); }
-        if (data === "show_survey") { await showSurvey(env, chatId, userId); return new Response("ok"); }
+        if (data === "show_profile") { await showProfile(env, chatId, userId, source); return new Response("ok"); }
+        if (data === "show_survey") { await showSurvey(env, chatId, userId, "", source); return new Response("ok"); }
         if (data === "edit_profile_menu") {
           const p = await getProfile(env, userId);
-          if (!p) { await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль ще не створено. Надішли /start, щоб почати.", reply_markup: MAIN_MENU }); return new Response("ok"); }
-          await sendProfileEditMenu(env, chatId);
+          if (!p) { await deliverText(env, chatId, source, "Профіль ще не створено. Надішли /start, щоб почати.", { reply_markup: MAIN_MENU }); return new Response("ok"); }
+          await sendProfileEditMenu(env, chatId, source);
           return new Response("ok");
         }
-        if (data === "delete_profile_request") { await sendDeleteProfileConfirmation(env, chatId); return new Response("ok"); }
-        if (data === "cancel_delete") { await showProfile(env, chatId, userId); return new Response("ok"); }
+        if (data === "delete_profile_request") { await sendDeleteProfileConfirmation(env, chatId, source); return new Response("ok"); }
+        if (data === "cancel_delete") { await showProfile(env, chatId, userId, source); return new Response("ok"); }
         if (data === "edit_cancel") {
           const st = await env.PROFILES.get(`state:${userId}`, "json");
           await env.PROFILES.delete(`state:${userId}`);
-          if (st?.step === "survey_edit_other") await showSurvey(env, chatId, userId);
-          else await showProfile(env, chatId, userId);
+          if (st?.step === "survey_edit_other") await showSurvey(env, chatId, userId, "", source);
+          else await showProfile(env, chatId, userId, source);
           return new Response("ok");
         }
         if (data.startsWith("edit:")) {
           const field = data.slice("edit:".length);
           if (["name", "birthdate", "age", "gender", "location", "bio", "photo", "interests"].includes(field)) {
             const p = await getProfile(env, userId);
-            if (!p) { await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль ще не створено. Надішли /start, щоб почати.", reply_markup: MAIN_MENU }); return new Response("ok"); }
-            await env.PROFILES.put(`state:${userId}`, JSON.stringify({ step: "edit", editField: "interests" === field ? "interests" : field, profile: p }));
-            if (field === "interests") await sendInterestsMenu(env, chatId, p);
-            else await sendEditPrompt(env, chatId, field, p);
+            if (!p) { await deliverText(env, chatId, source, "Профіль ще не створено. Надішли /start, щоб почати.", { reply_markup: MAIN_MENU }); return new Response("ok"); }
+            const editState = { step: "edit", editField: field, profile: p };
+            await env.PROFILES.put(`state:${userId}`, JSON.stringify(editState));
+            const sent = field === "interests" ? await sendInterestsMenu(env, chatId, p, "", source) : await sendEditPrompt(env, chatId, field, p, source);
+            if (sent?.message_id) { editState.promptMessageId = sent.message_id; editState.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(editState)); }
           }
           return new Response("ok");
         }
@@ -788,7 +835,7 @@ export default {
           if (st?.step === "edit" && st.editField === "gender" && ["Хлопець", "Дівчина"].includes(gender)) {
             st.profile.gender = gender;
             await persistProfile(env, userId, st.profile);
-            await showProfile(env, chatId, userId);
+            await showProfile(env, chatId, userId, source);
           }
           return new Response("ok");
         }
@@ -800,7 +847,7 @@ export default {
             delete st.profile.photo_url;
             delete st.profile.photo_public_id;
             await persistProfile(env, userId, st.profile);
-            await showProfile(env, chatId, userId);
+            await showProfile(env, chatId, userId, source);
           }
           return new Response("ok");
         }
@@ -811,7 +858,7 @@ export default {
             if (st.editField === "bio") setBio(st.profile, "");
             if (st.editField === "birthdate") st.profile.birthdate = "";
             await persistProfile(env, userId, st.profile);
-            await showProfile(env, chatId, userId);
+            await showProfile(env, chatId, userId, source);
           }
           return new Response("ok");
         }
@@ -825,9 +872,9 @@ export default {
           if (data === "interests_done") {
             if (inEdit) {
               await persistProfile(env, userId, profile);
-              await showProfile(env, chatId, userId);
+              await showProfile(env, chatId, userId, source);
             } else {
-              await startSurvey(env, chatId, userId, st);
+              await startSurvey(env, chatId, userId, st, source);
             }
             return new Response("ok");
           }
@@ -839,16 +886,21 @@ export default {
             } else {
               await env.PROFILES.put(`state:${userId}`, JSON.stringify(st));
             }
-            await sendInterestsMenu(env, chatId, profile, "Інтереси очищено.\n");
+            const sent = await sendInterestsMenu(env, chatId, profile, "Інтереси очищено.\n", source);
+            if (sent?.message_id) { st.promptMessageId = sent.message_id; st.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(st)); }
             return new Response("ok");
           }
           if (data === "interests_menu") {
-            await sendInterestsMenu(env, chatId, profile);
+            const sent = await sendInterestsMenu(env, chatId, profile, "", source);
+            if (sent?.message_id) { st.promptMessageId = sent.message_id; st.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(st)); }
             return new Response("ok");
           }
           if (data.startsWith("interest_cat:")) {
             const category = interestCategory(data.slice("interest_cat:".length));
-            if (category) await sendInterestCategory(env, chatId, profile, category);
+            if (category) {
+              const sent = await sendInterestCategory(env, chatId, profile, category, source);
+              if (sent?.message_id) { st.promptMessageId = sent.message_id; st.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(st)); }
+            }
             return new Response("ok");
           }
           if (data.startsWith("interest:")) {
@@ -864,7 +916,8 @@ export default {
                 profile.interests = [...current, item];
               }
               await env.PROFILES.put(`state:${userId}`, JSON.stringify(st));
-              await sendInterestCategory(env, chatId, profile, category);
+              const sent = await sendInterestCategory(env, chatId, profile, category, source);
+              if (sent?.message_id) { st.promptMessageId = sent.message_id; st.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(st)); }
             }
             return new Response("ok");
           }
@@ -872,14 +925,14 @@ export default {
         }
         if (data === "survey_start") {
           const p = await getProfile(env, userId);
-          if (!p) { await telegram(env, "sendMessage", { chat_id: chatId, text: "Спочатку створи профіль командою /start.", reply_markup: MAIN_MENU }); return new Response("ok"); }
-          await startSurveyFromProfile(env, chatId, userId, p);
+          if (!p) { await deliverText(env, chatId, source, "Спочатку створи профіль командою /start.", { reply_markup: MAIN_MENU }); return new Response("ok"); }
+          await startSurveyFromProfile(env, chatId, userId, p, source);
           return new Response("ok");
         }
         if (data === "edit_survey_menu") {
           const p = await getProfile(env, userId);
-          if (!p) { await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль ще не створено. Надішли /start, щоб почати.", reply_markup: MAIN_MENU }); return new Response("ok"); }
-          await sendSurveyEditMenu(env, chatId);
+          if (!p) { await deliverText(env, chatId, source, "Профіль ще не створено. Надішли /start, щоб почати.", { reply_markup: MAIN_MENU }); return new Response("ok"); }
+          await sendSurveyEditMenu(env, chatId, source);
           return new Response("ok");
         }
         if (data.startsWith("survey_edit_answer:")) {
@@ -888,41 +941,43 @@ export default {
           const choice = Number(choiceText);
           if (Number.isInteger(index) && index >= 0 && index < SURVEY.length && Number.isInteger(choice) && choice >= 0 && choice <= 4) {
             const p = await getProfile(env, userId);
-            if (!p) { await telegram(env, "sendMessage", { chat_id: chatId, text: "Профіль ще не створено. Надішли /start, щоб почати.", reply_markup: MAIN_MENU }); return new Response("ok"); }
+            if (!p) { await deliverText(env, chatId, source, "Профіль ще не створено. Надішли /start, щоб почати.", { reply_markup: MAIN_MENU }); return new Response("ok"); }
             if (choice === 4 && SURVEY[index].other !== false) {
-              await env.PROFILES.put(`state:${userId}`, JSON.stringify({ step: "survey_edit_other", editIndex: index, profile: p }));
-              await telegram(env, "sendMessage", { chat_id: chatId, text: "Напиши свій варіант відповіді.", reply_markup: { inline_keyboard: [[{ text: "Скасувати", callback_data: "edit_cancel" }]] } });
+              const editOtherState = { step: "survey_edit_other", editIndex: index, profile: p };
+              await env.PROFILES.put(`state:${userId}`, JSON.stringify(editOtherState));
+              const sent = await deliverText(env, chatId, source, "Напиши свій варіант відповіді.", { reply_markup: { inline_keyboard: [[{ text: "Скасувати", callback_data: "edit_cancel" }]] } });
+              if (sent?.message_id) { editOtherState.promptMessageId = sent.message_id; editOtherState.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(editOtherState)); }
             } else {
               if (!Array.isArray(p.survey)) p.survey = [];
               p.survey[index] = { question: SURVEY[index].q, choice: ["А", "Б", "В", "Г", "Д"][choice], answer: SURVEY[index].a[choice] };
               await persistProfile(env, userId, p);
-              await showSurvey(env, chatId, userId, "Відповідь оновлено.\n");
+              await showSurvey(env, chatId, userId, "Відповідь оновлено.\n", source);
             }
           }
           return new Response("ok");
         }
         if (data.startsWith("survey_edit:")) {
           const index = Number(data.slice("survey_edit:".length));
-          if (Number.isInteger(index) && index >= 0 && index < SURVEY.length) await sendSurveyEditQuestion(env, chatId, index);
+          if (Number.isInteger(index) && index >= 0 && index < SURVEY.length) await sendSurveyEditQuestion(env, chatId, index, source);
           return new Response("ok");
         }
         const state = await env.PROFILES.get(`state:${userId}`, "json");
         if (!state) {
-          await telegram(env, "sendMessage", { chat_id: chatId, text: "Почни створення профілю командою /start." });
+          await deliverText(env, chatId, source, "Почни створення профілю командою /start.");
           return new Response("ok");
         }
 
         if (data.startsWith("gender:") && state.step === "gender") {
           const gender = data.slice("gender:".length);
-          if (["Хлопець", "Дівчина"].includes(gender)) await saveAndAsk(env, chatId, userId, state, "gender", gender, "location");
+          if (["Хлопець", "Дівчина"].includes(gender)) await saveAndAsk(env, chatId, userId, state, "gender", gender, "location", source);
         } else if (data.startsWith("skip:") && state.step === data.slice("skip:".length)) {
           const skipped = data.slice("skip:".length);
-          if (skipped === "birthdate") await saveAndAsk(env, chatId, userId, state, "birthdate", "", "age");
-          if (skipped === "location") await saveAndAsk(env, chatId, userId, state, "location", "", "bio");
-          if (skipped === "bio") { state.profile.description = ""; await saveAndAsk(env, chatId, userId, state, "bio", "", "photo"); }
+          if (skipped === "birthdate") await saveAndAsk(env, chatId, userId, state, "birthdate", "", "age", source);
+          if (skipped === "location") await saveAndAsk(env, chatId, userId, state, "location", "", "bio", source);
+          if (skipped === "bio") { state.profile.description = ""; await saveAndAsk(env, chatId, userId, state, "bio", "", "photo", source); }
           if (skipped === "photo") {
             if (!Array.isArray(state.profile.interests)) state.profile.interests = [];
-            await saveAndAsk(env, chatId, userId, state, "interests", state.profile.interests, "interests");
+            await saveAndAsk(env, chatId, userId, state, "interests", state.profile.interests, "interests", source);
           }
         } else if (data.startsWith("survey:") && state.step === "survey") {
           const [, indexText, choiceText] = data.split(":");
@@ -933,9 +988,10 @@ export default {
               state.step = "survey_other";
               state.pendingChoice = choice;
               await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
-              await telegram(env, "sendMessage", { chat_id: chatId, text: "Напиши свій варіант відповіді." });
+              const sent = await deliverText(env, chatId, source, "Напиши свій варіант відповіді.");
+              if (sent?.message_id) { state.promptMessageId = sent.message_id; state.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(state)); }
             } else {
-              await saveSurveyAnswer(env, chatId, userId, state, choice);
+              await saveSurveyAnswer(env, chatId, userId, state, choice, "", source);
             }
           }
         }
@@ -954,7 +1010,8 @@ export default {
         const state = { step: "name", profile: { telegram_user_id: userId } };
         await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
         await registerBotCommands(env);
-        await telegram(env, "sendMessage", { chat_id: chatId, text: START_TEXT, reply_markup: MAIN_MENU });
+        const sent = await telegram(env, "sendMessage", { chat_id: chatId, text: START_TEXT, reply_markup: MAIN_MENU });
+        if (sent.result?.message_id) { state.promptMessageId = sent.result.message_id; state.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(state)); }
         return new Response("ok");
       }
 
@@ -962,10 +1019,12 @@ export default {
       // extra pop-up messages. Old bottom-button texts still work.
       if (text === "Мій профіль" || /^\/profile(?:@\w+)?(?:\s|$)/i.test(text)) {
         await showProfile(env, chatId, userId);
+        await deleteMessageQuiet(env, chatId, message.message_id);
         return new Response("ok");
       }
       if (text === "Моя анкета" || /^\/survey(?:@\w+)?(?:\s|$)/i.test(text)) {
         await showSurvey(env, chatId, userId);
+        await deleteMessageQuiet(env, chatId, message.message_id);
         return new Response("ok");
       }
       // Old reset buttons from previous keyboards: do not open reset dialogs.
@@ -981,7 +1040,7 @@ export default {
         const field = state.editField;
         if (field === "photo") {
           const photo = message.photo?.at(-1)?.file_id;
-          if (!photo) { await sendEditPrompt(env, chatId, "photo", state.profile); return new Response("ok"); }
+          if (!photo) { await sendEditPrompt(env, chatId, "photo", state.profile, sourceFromState(state)); return new Response("ok"); }
           const oldPublicId = state.profile.photo_public_id;
           const storedPhoto = await uploadProfilePhoto(env, photo, userId);
           if (oldPublicId && oldPublicId !== storedPhoto.photo_public_id) { try { await deleteCloudinaryPhoto(env, oldPublicId); } catch {} }
@@ -989,15 +1048,15 @@ export default {
           state.profile.photo_url = storedPhoto.photo_url;
           state.profile.photo_public_id = storedPhoto.photo_public_id;
           await persistProfile(env, userId, state.profile);
-          await showProfile(env, chatId, userId);
+          await showProfile(env, chatId, userId, sourceFromState(state));
           return new Response("ok");
         }
-        if (!text || text.startsWith("/")) { await sendEditPrompt(env, chatId, field, state.profile); return new Response("ok"); }
+        if (!text || text.startsWith("/")) { await sendEditPrompt(env, chatId, field, state.profile, sourceFromState(state)); return new Response("ok"); }
         if (field === "name") state.profile.name = text.slice(0, 100);
         else if (field === "birthdate") {
           const parsed = parseBirthdate(text);
           if (!parsed) {
-            await telegram(env, "sendMessage", { chat_id: chatId, text: "Неправильний формат дати. Введи дату як ДД.ММ.РРРР, наприклад 15.06.2002." });
+            await deliverText(env, chatId, sourceFromState(state), "Неправильний формат дати. Введи дату як ДД.ММ.РРРР, наприклад 15.06.2002.", { reply_markup: { inline_keyboard: [[{ text: "Скасувати", callback_data: "edit_cancel" }]] } });
             return new Response("ok");
           }
           state.profile.birthdate = formatBirthdate(parsed);
@@ -1005,66 +1064,73 @@ export default {
         } else if (field === "age") {
           const age = Number(text);
           if (!Number.isInteger(age) || age < 1 || age > 120) {
-            await telegram(env, "sendMessage", { chat_id: chatId, text: "Введи вік числом від 1 до 120." });
+            await deliverText(env, chatId, sourceFromState(state), "Введи вік числом від 1 до 120.", { reply_markup: { inline_keyboard: [[{ text: "Скасувати", callback_data: "edit_cancel" }]] } });
             return new Response("ok");
           }
           state.profile.age = age;
         } else if (field === "gender") {
-          await sendEditPrompt(env, chatId, "gender", state.profile);
+          await sendEditPrompt(env, chatId, "gender", state.profile, sourceFromState(state));
           return new Response("ok");
         } else if (field === "location") state.profile.location = text.slice(0, 120);
         else if (field === "bio") setBio(state.profile, text.slice(0, 400));
         await persistProfile(env, userId, state.profile);
-        await showProfile(env, chatId, userId);
+        await showProfile(env, chatId, userId, sourceFromState(state));
+        await deleteMessageQuiet(env, chatId, message.message_id);
         return new Response("ok");
       }
 
       if (state.step === "survey_edit_other") {
         if (!text) {
-          await telegram(env, "sendMessage", { chat_id: chatId, text: "Напиши свій варіант відповіді текстом." });
+          await deliverText(env, chatId, sourceFromState(state), "Напиши свій варіант відповіді текстом.");
           return new Response("ok");
         }
         const idx = state.editIndex;
         if (!Array.isArray(state.profile.survey)) state.profile.survey = [];
         state.profile.survey[idx] = { question: SURVEY[idx].q, choice: "Д", answer: text.slice(0, 500) };
         await persistProfile(env, userId, state.profile);
-        await showSurvey(env, chatId, userId, "Відповідь оновлено.\n");
+        await showSurvey(env, chatId, userId, "Відповідь оновлено.\n", sourceFromState(state));
+        await deleteMessageQuiet(env, chatId, message.message_id);
         return new Response("ok");
       }
 
       if (state.step === "name") {
         if (!text || text.startsWith("/")) {
-          await telegram(env, "sendMessage", { chat_id: chatId, text: "Напиши, як тебе називати." });
+          await deliverText(env, chatId, sourceFromState(state), "Напиши, як тебе називати.");
           return new Response("ok");
         }
         await saveAndAsk(env, chatId, userId, state, "name", text.slice(0, 100), "birthdate");
+await deleteMessageQuiet(env, chatId, message.message_id);
       } else if (state.step === "birthdate") {
         const parsed = parseBirthdate(text);
         if (!parsed) {
-          await telegram(env, "sendMessage", { chat_id: chatId, text: "Неправильний формат дати. Введи дату як ДД.ММ.РРРР, наприклад 15.06.2002, або натисни «Пропустити»." });
+          await deliverText(env, chatId, sourceFromState(state), "Неправильний формат дати. Введи дату як ДД.ММ.РРРР, наприклад 15.06.2002, або натисни «Пропустити».", { reply_markup: { inline_keyboard: [[{ text: "Пропустити", callback_data: "skip:birthdate" }]] } });
           return new Response("ok");
         }
         state.profile.age = calcAge(parsed);
         await saveAndAsk(env, chatId, userId, state, "birthdate", formatBirthdate(parsed), "gender");
+await deleteMessageQuiet(env, chatId, message.message_id);
       } else if (state.step === "age") {
         const age = Number(text);
         if (!Number.isInteger(age) || age < 1 || age > 120) {
-          await telegram(env, "sendMessage", { chat_id: chatId, text: "Введи вік числом від 1 до 120." });
+          await deliverText(env, chatId, sourceFromState(state), "Введи вік числом від 1 до 120.");
           return new Response("ok");
         }
         await saveAndAsk(env, chatId, userId, state, "age", age, "gender");
+await deleteMessageQuiet(env, chatId, message.message_id);
       } else if (state.step === "gender") {
-        await sendQuestion(env, chatId, "gender");
+        await sendQuestion(env, chatId, "gender", sourceFromState(state));
       } else if (state.step === "location") {
         await saveAndAsk(env, chatId, userId, state, "location", text.slice(0, 120), "bio");
+await deleteMessageQuiet(env, chatId, message.message_id);
       } else if (state.step === "bio") {
         const bio = text.slice(0, 400);
         state.profile.description = bio;
         await saveAndAsk(env, chatId, userId, state, "bio", bio, "photo");
+await deleteMessageQuiet(env, chatId, message.message_id);
       } else if (state.step === "photo") {
         const photo = message.photo?.at(-1)?.file_id;
         if (!photo) {
-          await sendQuestion(env, chatId, "photo");
+          await sendQuestion(env, chatId, "photo", sourceFromState(state));
           return new Response("ok");
         }
         state.profile.photo_file_id = photo;
@@ -1075,12 +1141,13 @@ export default {
         await saveAndAsk(env, chatId, userId, state, "interests", state.profile.interests, "interests");
       } else if (state.step === "survey_other") {
         if (!text) {
-          await telegram(env, "sendMessage", { chat_id: chatId, text: "Напиши свій варіант відповіді текстом." });
+          await deliverText(env, chatId, sourceFromState(state), "Напиши свій варіант відповіді текстом.");
           return new Response("ok");
         }
         await saveSurveyAnswer(env, chatId, userId, state, state.pendingChoice, text.slice(0, 500));
+await deleteMessageQuiet(env, chatId, message.message_id);
       } else if (state.step === "survey") {
-        await sendSurveyQuestion(env, chatId, state.surveyIndex);
+        await sendSurveyQuestion(env, chatId, state.surveyIndex, sourceFromState(state));
       }
       return new Response("ok");
     } catch {
