@@ -1,14 +1,9 @@
 const START_TEXT = "Створення профілю\nЯк тебе називати?";
 
 const WELCOME_PHOTO = "https://media.base44.com/images/public/6a426b8d6353b91bcffc2d35/07e05783a5f212ebd25c7d631e2fb3bb_e1149b46bdffcac4cc49d82c59661615_IMG_6270.jpg";
-// Welcome post shown on /start. Telegram photo captions are limited to
-// 1024 characters, so the text is sent as a separate message right under
-// the photo when it is longer. The buttons live under the text.
+// Welcome post shown on /start: one photo post with the text as the
+// caption (limit 1024 characters) and the buttons under it.
 const WELCOME_TEXT = [
-  "Привіт! Раді тебе бачити!",
-  "",
-  "Тут ти можеш знайти нових друзів, цікавих співрозмовників або навіть свого двійника.",
-  "",
   "<b>Що є в Swaychik?</b>",
   "",
   "<b>Профіль та інтереси</b>",
@@ -32,7 +27,8 @@ const WELCOME_TEXT = [
 // "Зареєструватися" is shown only to users who have no profile yet.
 function welcomeKeyboard(hasProfile) {
   const rows = [];
-  if (!hasProfile) rows.push([{ text: "Зареєструватися", callback_data: "welcome_register" }]);
+  if (hasProfile) rows.push([{ text: "Мій профіль", callback_data: "show_profile" }]);
+  else rows.push([{ text: "Зареєструватися", callback_data: "welcome_register" }]);
   rows.push([{ text: "За інтересами", callback_data: "search_interests" }]);
   rows.push([{ text: "За анкетою", callback_data: "search_survey" }]);
   rows.push([{ text: "Рандом", callback_data: "search_random" }]);
@@ -42,12 +38,7 @@ function welcomeKeyboard(hasProfile) {
 async function sendWelcome(env, chatId, userId) {
   const profile = await getProfile(env, userId);
   const reply_markup = welcomeKeyboard(!!profile);
-  try {
-    await telegram(env, "sendPhoto", { chat_id: chatId, photo: WELCOME_PHOTO });
-  } catch (error) {
-    console.error("welcome photo failed:", error);
-  }
-  await telegram(env, "sendMessage", { chat_id: chatId, text: WELCOME_TEXT, parse_mode: "HTML", reply_markup });
+  await telegram(env, "sendPhoto", { chat_id: chatId, photo: WELCOME_PHOTO, caption: WELCOME_TEXT, parse_mode: "HTML", reply_markup });
 }
 
 async function startRegistration(env, chatId, userId) {
