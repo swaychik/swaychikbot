@@ -1,4 +1,61 @@
 const START_TEXT = "Створення профілю\nЯк тебе називати?";
+
+const WELCOME_PHOTO = "https://media.base44.com/images/public/6a426b8d6353b91bcffc2d35/07e05783a5f212ebd25c7d631e2fb3bb_e1149b46bdffcac4cc49d82c59661615_IMG_6270.jpg";
+// Welcome post shown on /start. Telegram photo captions are limited to
+// 1024 characters, so the text is sent as a separate message right under
+// the photo when it is longer. The buttons live under the text.
+const WELCOME_TEXT = [
+  "Привіт! Раді тебе бачити!",
+  "",
+  "Тут ти можеш знайти нових друзів, цікавих співрозмовників або навіть свого двійника.",
+  "",
+  "<b>Що є в Swaychik?</b>",
+  "",
+  "<b>Профіль та інтереси</b>",
+  "Створюй і редагуй свій профіль, додавай інтереси та розповідай про себе.",
+  "",
+  "<b>Анкета</b>",
+  "Відповідай на запитання — бот підбиратиме людей зі схожими поглядами та інтересами.",
+  "",
+  "<b>Вибір міста</b>",
+  "Обирай своє місто, щоб знаходити людей із потрібного населеного пункту.",
+  "",
+  "<b>Вікова категорія</b>",
+  "Обирай віковий діапазон людей, з якими хочеш познайомитися.",
+  "",
+  "<b>Пошук двійника</b>",
+  "Знаходь людей, які мають із тобою багато спільного.",
+  "",
+  "<b>То з чого почнемо?</b>",
+].join("\n");
+
+// "Зареєструватися" is shown only to users who have no profile yet.
+function welcomeKeyboard(hasProfile) {
+  const rows = [];
+  if (!hasProfile) rows.push([{ text: "Зареєструватися", callback_data: "welcome_register" }]);
+  rows.push([{ text: "За інтересами", callback_data: "search_interests" }]);
+  rows.push([{ text: "За анкетою", callback_data: "search_survey" }]);
+  rows.push([{ text: "Рандом", callback_data: "search_random" }]);
+  return { inline_keyboard: rows };
+}
+
+async function sendWelcome(env, chatId, userId) {
+  const profile = await getProfile(env, userId);
+  const reply_markup = welcomeKeyboard(!!profile);
+  try {
+    await telegram(env, "sendPhoto", { chat_id: chatId, photo: WELCOME_PHOTO });
+  } catch (error) {
+    console.error("welcome photo failed:", error);
+  }
+  await telegram(env, "sendMessage", { chat_id: chatId, text: WELCOME_TEXT, parse_mode: "HTML", reply_markup });
+}
+
+async function startRegistration(env, chatId, userId) {
+  const state = { step: "name", profile: { telegram_user_id: userId } };
+  await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
+  const sent = await telegram(env, "sendMessage", { chat_id: chatId, text: START_TEXT, reply_markup: MAIN_MENU });
+  if (sent.result?.message_id) { state.promptMessageId = sent.result.message_id; state.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(state)); }
+}
 // No bottom reply keyboard at all. The old panel is removed with
 // ReplyKeyboardRemove, and "Мій профіль" / "Моя анкета" live only in
 // the "Меню" button next to the input field as /profile and /survey
@@ -760,6 +817,26 @@ export default {
         // bottom keyboard (with reset buttons).
         await ensureMainMenu(env, chatId, userId);
 
+        if (data === "welcome_register") {
+          const existing = await getProfile(env, userId);
+          if (existing) {
+            await showProfile(env, chatId, userId);
+            return new Response("ok");
+          }
+          await deleteMessageQuiet(env, chatId, callback.message?.message_id);
+          await startRegistration(env, chatId, userId);
+          return new Response("ok");
+        }
+        if (data === "search_interests" || data === "search_survey" || data === "search_random") {
+          const existing = await getProfile(env, userId);
+          if (!existing) {
+            await telegram(env, "sendMessage", { chat_id: chatId, text: "Спочатку створи профіль. Натисни «Зареєструватися» або надішли /start." });
+            return new Response("ok");
+          }
+          const label = data === "search_interests" ? "за інтересами" : data === "search_survey" ? "за анкетою" : "рандомний";
+          await telegram(env, "sendMessage", { chat_id: chatId, text: `Пошук ${label} скоро з’явиться. Ми вже працюємо над цим.` });
+          return new Response("ok");
+        }
         if (data === "cancel_reset") {
           await deliverText(env, chatId, source, "Дію скасовано.", { reply_markup: MAIN_MENU });
           return new Response("ok");
@@ -1007,11 +1084,8 @@ export default {
       await ensureMainMenu(env, chatId, userId);
 
       if (/^\/start(?:@\w+)?(?:\s|$)/i.test(text)) {
-        const state = { step: "name", profile: { telegram_user_id: userId } };
-        await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
         await registerBotCommands(env);
-        const sent = await telegram(env, "sendMessage", { chat_id: chatId, text: START_TEXT, reply_markup: MAIN_MENU });
-        if (sent.result?.message_id) { state.promptMessageId = sent.result.message_id; state.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(state)); }
+        await sendWelcome(env, chatId, userId);
         return new Response("ok");
       }
 
