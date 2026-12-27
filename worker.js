@@ -58,6 +58,7 @@ const BOT_COMMANDS = [
   { command: "start", description: "Почати або створити профіль" },
   { command: "profile", description: "Мій профіль" },
   { command: "survey", description: "Моя анкета" },
+  { command: "stop", description: "Завершити чат" },
 ];
 
 // Sends a message with ReplyKeyboardRemove, which clears any bottom
@@ -780,6 +781,205 @@ async function saveSurveyAnswer(env, chatId, userId, state, choice, customAnswer
   }
 }
 
+
+// ======================================================================
+// Рандом-знайомства та анонімний чат через бота
+// KV-ключі:
+//   profile:<id>        профіль (вже існує)
+//   rnd_seen:<id>       JSON-масив id, яких користувач уже бачив у рандомі
+//   rnd_view:<id>       id профілю, який зараз показано в рандомі
+//   chat:<id>           id співрозмовника, якщо чат активний
+//   invite:<from>:<to>  "1", поки запрошення очікує відповіді (TTL 1 доба)
+// ======================================================================
+const RANDOM_TEST_MODE = true; // поки в боті один користувач: можна бачити власний профіль
+
+function randomCaption(profile, testNote = false) {
+  const base = profileCaption(profile).replace(/^[^\n]*\n[━]+\n/, "");
+  const title = titleBlock("Рандомний профіль");
+  return `${title}\n${base}${testNote ? "\n\n<i>Тестовий режим: ти бачиш власний профіль, бо інших користувачів ще немає.</i>" : ""}`;
+}
+
+function randomKeyboard(targetId) {
+  return {
+    inline_keyboard: [
+      [{ text: "Спілкуватися", callback_data: `rnd_chat:${targetId}` }],
+      [{ text: "Назад", callback_data: "rnd_back" }, { text: "Далі", callback_data: "rnd_next" }],
+    ],
+  };
+}
+
+async function listProfileIds(env) {
+  const ids = [];
+  let cursor;
+  do {
+    const page = await env.PROFILES.list({ prefix: "profile:", cursor });
+    for (const key of page.keys) ids.push(key.name.slice("profile:".length));
+    cursor = page.list_complete ? undefined : page.cursor;
+  } while (cursor);
+  return ids;
+}
+
+async function showRandomProfile(env, chatId, userId, source = null, { reset = false } = {}) {
+  const me = await getProfile(env, userId);
+  if (!me) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "Спочатку створи профіль. Натисни «Зареєструватися» або надішли /start." });
+    return;
+  }
+  if (await env.PROFILES.get(`chat:${userId}`)) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "Ти зараз у чаті. Заверши його командою /stop, щоб шукати далі." });
+    return;
+  }
+  let seen = reset ? [] : (await env.PROFILES.get(`rnd_seen:${userId}`, "json")) || [];
+  const all = (await listProfileIds(env)).filter((id) => id !== String(userId));
+  let pool = all.filter((id) => !seen.includes(id));
+  if (!pool.length && all.length) { seen = []; pool = all; } // коло завершено, починаємо заново
+  let testNote = false;
+  if (!pool.length) {
+    if (RANDOM_TEST_MODE) { pool = [String(userId)]; testNote = true; }
+    else {
+      await deliverText(env, chatId, source, "Поки що немає інших профілів. Спробуй пізніше.", { reply_markup: { inline_keyboard: [[{ text: "Назад", callback_data: "welcome_back" }]] } });
+      return;
+    }
+  }
+  const targetId = pool[Math.floor(Math.random() * pool.length)];
+  const target = await env.PROFILES.get(`profile:${targetId}`, "json");
+  if (!target) { await showRandomProfile(env, chatId, userId, source); return; }
+  if (!testNote) seen.push(targetId);
+  await env.PROFILES.put(`rnd_seen:${userId}`, JSON.stringify(seen.slice(-200)));
+  await env.PROFILES.put(`rnd_view:${userId}`, targetId);
+  const caption = randomCaption(target, testNote);
+  const keyboard = randomKeyboard(targetId);
+  const photo = target.photo_file_id || target.photo_url;
+  if (photo) {
+    try { await deliverPhoto(env, chatId, source, photo, caption, keyboard); return; } catch (error) { console.error("random photo failed:", error); }
+  }
+  await deliverText(env, chatId, source, caption, { parse_mode: "HTML", reply_markup: keyboard });
+}
+
+async function sendChatInvite(env, chatId, userId, targetId) {
+  const me = await getProfile(env, userId);
+  if (!me) return;
+  if (String(targetId) === String(userId)) {
+    // Тестовий режим: запрошення самому собі, щоб перевірити весь потік.
+  }
+  if (await env.PROFILES.get(`chat:${targetId}`)) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "Ця людина зараз спілкується з кимось іншим. Спробуй іншу." });
+    return;
+  }
+  await env.PROFILES.put(`invite:${userId}:${targetId}`, "1", { expirationTtl: 86400 });
+  const name = escapeHtml(me.name || "Хтось");
+  const bio = me.age ? `, ${escapeHtml(me.age)}` : "";
+  try {
+    await telegram(env, "sendMessage", {
+      chat_id: Number(targetId),
+      text: `<b>${name}${bio}</b> побачив(ла) твій профіль і хоче з тобою поспілкуватися.\n\nПриймаєш?`,
+      parse_mode: "HTML",
+      reply_markup: { inline_keyboard: [[
+        { text: "Приймаю", callback_data: `inv_yes:${userId}` },
+        { text: "Відхиляю", callback_data: `inv_no:${userId}` },
+      ]] },
+    });
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "Запрошення надіслано. Чекаємо на відповідь." });
+  } catch (error) {
+    console.error("invite failed:", error);
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "Не вдалося надіслати запрошення: людина могла заблокувати бота." });
+  }
+}
+
+const END_CHAT_KEYBOARD = { inline_keyboard: [[{ text: "Завершити чат", callback_data: "chat_end" }]] };
+
+async function startChat(env, aId, bId) {
+  await env.PROFILES.put(`chat:${aId}`, String(bId));
+  await env.PROFILES.put(`chat:${bId}`, String(aId));
+  const text = "Чат розпочато.\nПишіть повідомлення, бот передаватиме їх співрозмовнику.\nЩоб завершити розмову, натисни кнопку нижче або надішли /stop.";
+  for (const id of [aId, bId]) {
+    try { await telegram(env, "sendMessage", { chat_id: Number(id), text, reply_markup: END_CHAT_KEYBOARD }); } catch (error) { console.error("startChat notify failed:", error); }
+  }
+}
+
+async function endChat(env, userId) {
+  const peer = await env.PROFILES.get(`chat:${userId}`);
+  if (!peer) return false;
+  await env.PROFILES.delete(`chat:${userId}`);
+  await env.PROFILES.delete(`chat:${peer}`);
+  const farewell = (who) =>
+    `Чат завершено.\n\n${who} Дякуємо за розмову.\nХочеш знайти когось ще? Натискай «Рандом».`;
+  const again = { inline_keyboard: [[{ text: "Рандом", callback_data: "search_random" }]] };
+  try { await telegram(env, "sendMessage", { chat_id: Number(userId), text: farewell("Ти завершив(ла) розмову."), reply_markup: again }); } catch {}
+  if (String(peer) !== String(userId)) {
+    try { await telegram(env, "sendMessage", { chat_id: Number(peer), text: farewell("Співрозмовник завершив розмову."), reply_markup: again }); } catch {}
+  }
+  return true;
+}
+
+// Пересилає повідомлення співрозмовнику (текст, фото, голосові, стікери тощо).
+async function relayChatMessage(env, message, peerId) {
+  try {
+    await telegram(env, "copyMessage", { chat_id: Number(peerId), from_chat_id: message.chat.id, message_id: message.message_id });
+  } catch (error) {
+    console.error("relay failed:", error);
+    await telegram(env, "sendMessage", { chat_id: message.chat.id, text: "Не вдалося доставити повідомлення. Можливо, співрозмовник вийшов із бота." });
+  }
+}
+
+// Обробка callback-кнопок рандому та чату. Повертає true, якщо оброблено.
+async function handleRandomCallback(env, data, chatId, userId, source) {
+  if (data === "search_random" || data === "rnd_next") {
+    await showRandomProfile(env, chatId, userId, source);
+    return true;
+  }
+  if (data === "rnd_back") {
+    const seen = (await env.PROFILES.get(`rnd_seen:${userId}`, "json")) || [];
+    const current = await env.PROFILES.get(`rnd_view:${userId}`);
+    const idx = seen.lastIndexOf(current);
+    const prevId = idx > 0 ? seen[idx - 1] : null;
+    if (!prevId) { await sendWelcome(env, chatId, userId, source); return true; }
+    const prev = await env.PROFILES.get(`profile:${prevId}`, "json");
+    if (!prev) { await sendWelcome(env, chatId, userId, source); return true; }
+    await env.PROFILES.put(`rnd_seen:${userId}`, JSON.stringify(seen.slice(0, idx)));
+    await env.PROFILES.put(`rnd_view:${userId}`, prevId);
+    const keyboard = randomKeyboard(prevId);
+    const photo = prev.photo_file_id || prev.photo_url;
+    const caption = randomCaption(prev);
+    if (photo) {
+      try { await deliverPhoto(env, chatId, source, photo, caption, keyboard); return true; } catch {}
+    }
+    await deliverText(env, chatId, source, caption, { parse_mode: "HTML", reply_markup: keyboard });
+    return true;
+  }
+  if (data.startsWith("rnd_chat:")) {
+    await sendChatInvite(env, chatId, userId, data.split(":")[1]);
+    return true;
+  }
+  if (data.startsWith("inv_yes:") || data.startsWith("inv_no:")) {
+    const fromId = data.split(":")[1];
+    const pending = await env.PROFILES.get(`invite:${fromId}:${userId}`);
+    if (!pending) {
+      await deliverText(env, chatId, source, "Це запрошення вже неактуальне.");
+      return true;
+    }
+    await env.PROFILES.delete(`invite:${fromId}:${userId}`);
+    if (data.startsWith("inv_no:")) {
+      await deliverText(env, chatId, source, "Ти відхилив(ла) запрошення.");
+      try { await telegram(env, "sendMessage", { chat_id: Number(fromId), text: "На жаль, людина не готова зараз спілкуватися. Спробуй когось іншого." }); } catch {}
+      return true;
+    }
+    if ((await env.PROFILES.get(`chat:${userId}`)) || (await env.PROFILES.get(`chat:${fromId}`))) {
+      await deliverText(env, chatId, source, "Не вдалося почати чат: хтось із вас уже спілкується.");
+      return true;
+    }
+    await deliverText(env, chatId, source, "Запрошення прийнято.");
+    await startChat(env, String(fromId), String(userId));
+    return true;
+  }
+  if (data === "chat_end") {
+    const ended = await endChat(env, userId);
+    if (!ended) await telegram(env, "sendMessage", { chat_id: chatId, text: "Активного чату немає." });
+    return true;
+  }
+  return false;
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -809,6 +1009,7 @@ export default {
         // bottom keyboard (with reset buttons).
         await ensureMainMenu(env, chatId, userId);
 
+        if (await handleRandomCallback(env, data, chatId, userId, source)) return new Response("ok");
         if (data === "welcome_back") {
           await sendWelcome(env, chatId, userId, source);
           return new Response("ok");
@@ -823,13 +1024,13 @@ export default {
           await startRegistration(env, chatId, userId);
           return new Response("ok");
         }
-        if (data === "search_interests" || data === "search_survey" || data === "search_random") {
+        if (data === "search_interests" || data === "search_survey") {
           const existing = await getProfile(env, userId);
           if (!existing) {
             await telegram(env, "sendMessage", { chat_id: chatId, text: "Спочатку створи профіль. Натисни «Зареєструватися» або надішли /start." });
             return new Response("ok");
           }
-          const label = data === "search_interests" ? "за інтересами" : data === "search_survey" ? "за анкетою" : "рандомний";
+          const label = data === "search_interests" ? "за інтересами" : "за анкетою";
           await telegram(env, "sendMessage", { chat_id: chatId, text: `Пошук ${label} скоро з’явиться. Ми вже працюємо над цим.` });
           return new Response("ok");
         }
@@ -1101,6 +1302,23 @@ export default {
       // The keyboard was already replaced by ensureMainMenu above.
       if (text === "Скинути профіль" || text === "Скинути анкету" || /^\/reset_profile(?:@\w+)?(?:\s|$)/i.test(text) || /^\/reset_survey(?:@\w+)?(?:\s|$)/i.test(text)) {
         return new Response("ok");
+      }
+
+      if (/^\/stop(?:@\w+)?(?:\s|$)/i.test(text) || /^\/end(?:@\w+)?(?:\s|$)/i.test(text)) {
+        const ended = await endChat(env, userId);
+        if (!ended) await telegram(env, "sendMessage", { chat_id: chatId, text: "Активного чату немає." });
+        return new Response("ok");
+      }
+      {
+        const peerId = await env.PROFILES.get(`chat:${userId}`);
+        if (peerId && !text.startsWith("/")) {
+          if (String(peerId) === String(userId)) {
+            await telegram(env, "sendMessage", { chat_id: chatId, text: `Тест: співрозмовник отримав би це повідомлення.\n\n${text || "[медіа]"}` });
+          } else {
+            await relayChatMessage(env, message, peerId);
+          }
+          return new Response("ok");
+        }
       }
 
       const state = await env.PROFILES.get(`state:${userId}`, "json");
