@@ -1,6 +1,6 @@
 const START_TEXT = "Створення профілю\nЯк тебе називати?";
 
-const WELCOME_PHOTO = "https://media.base44.com/images/public/6a426b8d6353b91bcffc2d35/07e05783a5f212ebd25c7d631e2fb3bb_e1149b46bdffcac4cc49d82c59661615_IMG_6270.jpg";
+const WELCOME_PHOTO = "https://media.base44.com/images/public/6a426b8d6353b91bcffc2d35/315b4dda9f1e80f42fed6e2c560251f0_7e052a37065078df522f751c2e16755c_19D03DBB-E6CC-456D-B9DD-F4424F76E07E.jpg";
 // Welcome post shown on /start: one photo post with the text as the
 // caption (limit 1024 characters) and the buttons under it.
 const WELCOME_TEXT = [
@@ -35,10 +35,10 @@ function welcomeKeyboard(hasProfile) {
   return { inline_keyboard: rows };
 }
 
-async function sendWelcome(env, chatId, userId) {
+async function sendWelcome(env, chatId, userId, source = null) {
   const profile = await getProfile(env, userId);
   const reply_markup = welcomeKeyboard(!!profile);
-  await telegram(env, "sendPhoto", { chat_id: chatId, photo: WELCOME_PHOTO, caption: WELCOME_TEXT, parse_mode: "HTML", reply_markup });
+  await deliverPhoto(env, chatId, source, WELCOME_PHOTO, WELCOME_TEXT, reply_markup);
 }
 
 async function startRegistration(env, chatId, userId) {
@@ -104,6 +104,7 @@ const PROFILE_BUTTONS = {
   inline_keyboard: [
     [{ text: "Редагувати профіль", callback_data: "edit_profile_menu" }],
     [{ text: "Видалити профіль", callback_data: "delete_profile_request" }],
+    [{ text: "Назад", callback_data: "welcome_back" }],
   ],
 };
 
@@ -808,6 +809,10 @@ export default {
         // bottom keyboard (with reset buttons).
         await ensureMainMenu(env, chatId, userId);
 
+        if (data === "welcome_back") {
+          await sendWelcome(env, chatId, userId, source);
+          return new Response("ok");
+        }
         if (data === "welcome_register") {
           const existing = await getProfile(env, userId);
           if (existing) {
