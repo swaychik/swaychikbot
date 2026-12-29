@@ -11,69 +11,20 @@ const START_MENU_TEXT = [
 ].join("\n");
 
 const START_MENU_KEYBOARD = { inline_keyboard: [
-  [{ text: "🤝 Мені складно знайомитися", callback_data: "mode:shy" }],
-  [{ text: "👥 Я відкритий до знайомств", callback_data: "mode:open" }],
+  [{ text: "Мені складно знайомитися", callback_data: "mode:shy" }],
+  [{ text: "Я відкритий до знайомств", callback_data: "mode:open" }],
 ] };
 
 const WELCOME_TEXT = "<b>То з чого почнемо?</b>";
 
 const MODE_TEXT = {
-  shy: "🤝 <b>Мені складно знайомитися</b>\nДля сором'язливих і несоціальних людей, яким потрібен комфортний початок спілкування.",
-  open: "👥 <b>Я відкритий до знайомств</b>\nДля тих, хто легко знайомиться та хоче розширити своє коло спілкування.",
+  shy: "<b>Мені складно знайомитися</b>\nДля сором'язливих і несоціальних людей, яким потрібен комфортний початок спілкування.",
+  normal: "<b>Знайомлюся нормально</b>\nДля тих, хто спокійно знайомиться, але без поспіху.",
+  open: "<b>Я відкритий до знайомств</b>\nДля тих, хто легко знайомиться та хоче розширити своє коло спілкування.",
 };
 
-// Lucide "heart-handshake" and "users-round" (ISC license) as a custom emoji
-// pack: Telegram buttons can show only custom emoji as icons. Telegram allows
-// that only if the bot owner has Premium, otherwise the plain emoji stay.
-const ICONS = [
-  { emoji: "🤝", png: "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" },
-  { emoji: "👥", png: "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" },
-];
-
-async function getIconIds(env, userId) {
-  const saved = await env.PROFILES.get("icon_ids", "json");
-  if (saved) return saved;
-  const token = env.SWAYCHIK_BOT || env.TELEGRAM_BOT_TOKEN;
-  const me = await telegram(env, "getMe", {});
-  const name = `lucide_icons_by_${me.result.username}`;
-  let set;
-  try {
-    set = await telegram(env, "getStickerSet", { name });
-  } catch {
-    const form = new FormData();
-    form.set("user_id", String(userId));
-    form.set("name", name);
-    form.set("title", "Lucide icons");
-    form.set("sticker_type", "custom_emoji");
-    form.set("needs_repainting", "true"); // follows the button text color
-    form.set("stickers", JSON.stringify(ICONS.map((icon, i) => ({ sticker: `attach://icon${i}`, format: "static", emoji_list: [icon.emoji] }))));
-    ICONS.forEach((icon, i) => form.set(`icon${i}`, new Blob([Uint8Array.from(atob(icon.png), (c) => c.charCodeAt(0))], { type: "image/png" }), `icon${i}.png`));
-    const response = await fetch(`https://api.telegram.org/bot${token}/createNewStickerSet`, { method: "POST", body: form });
-    if (!response.ok) throw new Error(`createNewStickerSet failed ${await response.text()}`);
-    set = await telegram(env, "getStickerSet", { name });
-  }
-  const ids = set.result.stickers.map((sticker) => sticker.custom_emoji_id);
-  await env.PROFILES.put("icon_ids", JSON.stringify(ids));
-  return ids;
-}
-
-async function sendStartMenu(env, chatId, userId) {
-  const options = { parse_mode: "HTML", reply_markup: START_MENU_KEYBOARD };
-  try {
-    const ids = await getIconIds(env, userId);
-    const reply_markup = { inline_keyboard: START_MENU_KEYBOARD.inline_keyboard.map(([button], i) => (
-      [{ ...button, text: button.text.replace(`${ICONS[i].emoji} `, ""), icon_custom_emoji_id: ids[i] }]
-    )) };
-    const sent = await deliverText(env, chatId, null, START_MENU_TEXT, { ...options, reply_markup });
-    // Telegram may drop the icons silently: put the emoji back then.
-    if (!sent?.reply_markup?.inline_keyboard?.[0]?.[0]?.icon_custom_emoji_id) {
-      await telegram(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: sent.message_id, reply_markup: START_MENU_KEYBOARD });
-    }
-    return sent;
-  } catch (error) {
-    console.error("custom icons unavailable:", error.message);
-    return deliverText(env, chatId, null, START_MENU_TEXT, options);
-  }
+async function sendStartMenu(env, chatId, source = null) {
+  return deliverText(env, chatId, source, START_MENU_TEXT, { parse_mode: "HTML", reply_markup: START_MENU_KEYBOARD });
 }
 
 // "Зареєструватися" is shown only to users who have no profile yet.
@@ -82,8 +33,8 @@ function welcomeKeyboard(hasProfile) {
   if (hasProfile) rows.push([{ text: "Мій профіль", callback_data: "show_profile" }]);
   else rows.push([{ text: "Зареєструватися", callback_data: "welcome_register" }]);
   rows.push([{ text: "За інтересами", callback_data: "search_interests" }]);
-  rows.push([{ text: "За анкетою", callback_data: "search_survey" }]);
   rows.push([{ text: "Рандом", callback_data: "search_random" }]);
+  rows.push([{ text: "Назад", callback_data: "start_menu" }]);
   return { inline_keyboard: rows };
 }
 
@@ -102,8 +53,8 @@ async function startRegistration(env, chatId, userId) {
   if (sent.result?.message_id) { state.promptMessageId = sent.result.message_id; state.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(state)); }
 }
 // No bottom reply keyboard at all. The old panel is removed with
-// ReplyKeyboardRemove, and "Мій профіль" / "Моя анкета" live only in
-// the "Меню" button next to the input field as /profile and /survey
+// ReplyKeyboardRemove, and "Мій профіль" lives only in
+// the "Меню" button next to the input field as /profile
 // commands (registered via setMyCommands below). Nothing pops up
 // automatically; the user opens the menu themselves.
 const MAIN_MENU = { remove_keyboard: true };
@@ -111,7 +62,6 @@ const MAIN_MENU = { remove_keyboard: true };
 const BOT_COMMANDS = [
   { command: "start", description: "Почати або створити профіль" },
   { command: "profile", description: "Мій профіль" },
-  { command: "survey", description: "Моя анкета" },
   { command: "stop", description: "Завершити чат" },
 ];
 
@@ -125,7 +75,7 @@ async function sendMainMenu(env, chatId, text) {
 // Bump this whenever the bottom keyboard layout or the command list
 // changes. Existing users are migrated automatically (see
 // ensureMainMenu) without /start.
-const BOT_VERSION = "menu-v11-commands-always"; // bump to force migration; also shown in /menu reply
+const BOT_VERSION = "menu-v12-no-survey"; // bump to force migration; also shown in /menu reply
 
 // Registers the current bot commands (no /menu) for the "Меню" button
 // and, once per user per BOT_VERSION, removes the old bottom reply
@@ -145,7 +95,7 @@ async function ensureMainMenu(env, chatId, userId) {
     await registerBotCommands(env);
     const seen = await env.PROFILES.get(`menu:${userId}`);
     if (seen === BOT_VERSION) return;
-    await sendMainMenu(env, chatId, "Старе нижнє меню прибрано. Тепер «Мій профіль» і «Моя анкета» відкриваються кнопкою «Меню» біля поля повідомлення.");
+    await sendMainMenu(env, chatId, "Старе нижнє меню прибрано. Тепер «Мій профіль» відкривається кнопкою «Меню» біля поля повідомлення.");
     await env.PROFILES.put(`menu:${userId}`, BOT_VERSION);
   } catch (error) {
     console.error("ensureMainMenu failed:", error);
@@ -153,22 +103,11 @@ async function ensureMainMenu(env, chatId, userId) {
 }
 
 // Inline buttons shown right under the profile card.
-// "Моя анкета" is not duplicated here: it is in the "Меню" button
-// next to the input field as the /survey command.
 const PROFILE_BUTTONS = {
   inline_keyboard: [
     [{ text: "Редагувати профіль", callback_data: "edit_profile_menu" }],
     [{ text: "Видалити профіль", callback_data: "delete_profile_request" }],
     [{ text: "Назад", callback_data: "welcome_back" }],
-  ],
-};
-
-// Inline buttons under the survey view: edit the survey, or go back
-// to the profile. Deleting the profile belongs to the profile.
-const SURVEY_BUTTONS = {
-  inline_keyboard: [
-    [{ text: "Редагувати анкету", callback_data: "edit_survey_menu" }],
-    [{ text: "Назад", callback_data: "show_profile" }],
   ],
 };
 
@@ -240,6 +179,14 @@ const INTEREST_CATEGORIES = [
 ];
 
 const INTEREST_LIMIT = 20;
+const CATEGORIES = { shy: "Мені складно знайомитися", normal: "Знайомлюся нормально", open: "Я відкритий до знайомств" };
+
+function categoryKeyboard(prefix, extraRow) {
+  const rows = Object.entries(CATEGORIES).map(([id, title]) => [{ text: title, callback_data: `${prefix}:${id}` }]);
+  if (extraRow) rows.push(extraRow);
+  return { inline_keyboard: rows };
+}
+
 const LOOKING_FOR = ["Друга", "Подругу", "Дівчину", "Хлопця", "Спілкування"];
 
 function profileLookingFor(profile) {
@@ -261,26 +208,6 @@ function profileInterests(profile) {
 function interestCategory(id) {
   return INTEREST_CATEGORIES.find((category) => category.id === id) || null;
 }
-
-const SURVEY = [
-  { q: "Який відпочинок тобі найбільше подобається?", a: ["Спокійний вечір удома.", "Прогулянки та подорожі.", "Зустрічі з друзями.", "Нові враження та пригоди.", "Інше."] },
-  { q: "Що для тебе найважливіше в людині?", a: ["Чесність.", "Доброта.", "Почуття гумору.", "Розуміння та підтримка.", "Інше."] },
-  { q: "Як ти зазвичай знайомишся з новими людьми?", a: ["Пишу першим (першою).", "Чекаю, поки напишуть мені.", "Легко знайомлюся наживо.", "Спочатку соромлюся, але потім відкриваюся.", "Інше."] },
-  { q: "Що найбільше псує спілкування?", a: ["Брехня.", "Ігнорування.", "Зарозумілість.", "Постійні конфлікти.", "Інше."] },
-  { q: "Яке спілкування тобі ближче?", a: ["Глибокі розмови про життя.", "Жарти та дуркування.", "Розмови про все потроху.", "Спокійне спілкування без зайвих слів.", "Інше."] },
-  { q: "Що ти робиш, коли маєш поганий настрій?", a: ["Хочу побути наодинці.", "Шукаю людину для розмови.", "Відволікаюся на улюблені заняття.", "Роблю вигляд, що все добре.", "Інше."] },
-  { q: "Що для тебе означає справжня дружба?", a: ["Бути поруч у складні моменти.", "Довіряти одне одному.", "Розуміти без зайвих пояснень.", "Проводити час разом і радіти життю.", "Інше."] },
-  { q: "Як ти ставишся до нових знайомств?", a: ["Люблю знайомитися.", "Мені цікаво, але я сором'язливий (сором'язлива).", "Залежить від людини.", "Не дуже люблю нові знайомства.", "Інше."] },
-  { q: "Що ти найбільше цінуєш у стосунках?", a: ["Вірність.", "Взаємну увагу.", "Довіру.", "Особистий простір.", "Інше."] },
-  { q: "Яка риса найбільше схожа на тебе?", a: ["Спокійний (спокійна).", "Енергійний (енергійна).", "Чутливий (чутлива).", "Веселий (весела).", "Інше."] },
-  { q: "Як ти реагуєш на чужу думку, яка відрізняється від твоєї?", a: ["Спокійно вислуховую.", "Намагаюся зрозуміти.", "Відстоюю свою позицію.", "Не люблю такі дискусії.", "Інше."] },
-  { q: "Що тобі ближче в людях?", a: ["Відкритість.", "Скромність.", "Впевненість.", "Щирість.", "Інше."] },
-  { q: "Як часто тобі хочеться спілкуватися з близькими людьми?", a: ["Щодня.", "Кілька разів на тиждень.", "Коли є спільні теми.", "Не люблю постійного спілкування.", "Інше."] },
-  { q: "Що ти найбільше хочеш знайти тут?", other: false, a: ["Нових друзів.", "Людину для душевних розмов.", "Романтичні стосунки.", "Компанію для спільних інтересів.", "Поки просто хочу познайомитися."] },
-  { q: "Яке ставлення до тебе тобі найбільше подобається?", a: ["Коли мене слухають.", "Коли проявляють ініціативу.", "Коли приймають таким (такою), яким (якою) я є.", "Коли не тиснуть і поважають мої межі.", "Інше."] },
-];
-
-let firebaseTokenCache = { token: "", expiresAt: 0 };
 
 function base64Url(bytes) {
   let binary = "";
@@ -536,6 +463,7 @@ async function getProfile(env, userId) {
 async function persistProfile(env, userId, profile) {
   // KV is the source of truth for the bot UI: save there first, so a
   // Firestore failure can never silently break editing in Telegram.
+  delete profile.survey;
   await env.PROFILES.put(`profile:${userId}`, JSON.stringify(profile));
   try {
     await saveProfileToFirebase(env, profile);
@@ -568,6 +496,7 @@ function profileCaption(profile) {
     ageLine,
     `<b>Стать:</b> ${clean(profile.gender)}`,
     `<b>Звідки:</b> ${clean(profile.location)}`,
+    `<b>Категорія:</b> ${CATEGORIES[profile.category] || "—"}`,
     `<b>Кого шукаю:</b> ${lookingFor.length ? clean(lookingFor.join(", ")) : "—"}`,
     `<b>Про себе:</b> ${bio ? clean(bio) : "—"}`,
     `<b>Інтереси:</b> ${interests.length ? clean(interests.join(", ")) : "—"}`,
@@ -600,28 +529,6 @@ async function showProfile(env, chatId, userId, source = null) {
   }
 }
 
-async function showSurvey(env, chatId, userId, prefix = "", source = null) {
-  const profile = await getProfile(env, userId);
-  if (!profile) {
-    await deliverText(env, chatId, source, "Профіль ще не створено. Надішли /start, щоб почати.", { reply_markup: MAIN_MENU });
-    return;
-  }
-  const answers = Array.isArray(profile.survey) ? profile.survey : [];
-  if (!answers.length) {
-    await deliverText(env, chatId, source, `${prefix}${titleBlock("Моя анкета", 7, 15)}\n\nАнкета ще не заповнена.`, {
-      parse_mode: "HTML",
-      reply_markup: { inline_keyboard: [
-        [{ text: "Заповнити анкету", callback_data: "survey_start" }],
-        [{ text: "Назад", callback_data: "show_profile" }],
-      ] },
-    });
-    return;
-  }
-  const header = `${prefix}${titleBlock("Моя анкета", 7, 15)}`;
-  const blocks = answers.map((item, i) => `<b>${i + 1}. ${escapeHtml(item.question)}</b>\n${escapeHtml(item.answer)}`);
-  await deliverText(env, chatId, source, [header, ...blocks].join("\n\n"), { parse_mode: "HTML", reply_markup: SURVEY_BUTTONS });
-}
-
 async function sendProfileEditMenu(env, chatId, source = null) {
   return deliverText(env, chatId, source, "<b>Редагувати профіль</b>\nОбери, що хочеш змінити:", {
     parse_mode: "HTML",
@@ -629,7 +536,7 @@ async function sendProfileEditMenu(env, chatId, source = null) {
       [{ text: "Ім’я", callback_data: "edit:name" }, { text: "Дата народження", callback_data: "edit:birthdate" }],
       [{ text: "Вік", callback_data: "edit:age" }, { text: "Стать", callback_data: "edit:gender" }],
       [{ text: "Звідки", callback_data: "edit:location" }, { text: "Опис", callback_data: "edit:bio" }],
-      [{ text: "Кого шукаю", callback_data: "edit:looking_for" }],
+      [{ text: "Категорія", callback_data: "edit:category" }, { text: "Кого шукаю", callback_data: "edit:looking_for" }],
       [{ text: "Інтереси", callback_data: "edit:interests" }],
       [{ text: "Фото", callback_data: "edit:photo" }],
       [{ text: "Видалити профіль", callback_data: "delete_profile_request" }],
@@ -639,7 +546,7 @@ async function sendProfileEditMenu(env, chatId, source = null) {
 }
 
 async function sendDeleteProfileConfirmation(env, chatId, source = null) {
-  return deliverText(env, chatId, source, "<b>Видалити профіль?</b>\nПрофіль, відповіді анкети та фото будуть видалені безповоротно.", {
+  return deliverText(env, chatId, source, "<b>Видалити профіль?</b>\nПрофіль і фото будуть видалені безповоротно.", {
     parse_mode: "HTML",
     reply_markup: { inline_keyboard: [[
       { text: "Так, видалити", callback_data: "confirm_reset_profile" },
@@ -702,6 +609,8 @@ async function sendEditPrompt(env, chatId, field, profile, source = null) {
         [{ text: "Хлопець", callback_data: "edit_gender:Хлопець" }, { text: "Дівчина", callback_data: "edit_gender:Дівчина" }],
         cancelRow,
       ] } });
+  } else if (field === "category") {
+    return deliverText(env, chatId, source, "Обери свою категорію:", { reply_markup: categoryKeyboard("edit_category", cancelRow) });
   } else if (field === "looking_for") {
     return deliverText(env, chatId, source, "Кого шукаєш? Можна обрати кілька варіантів.", { reply_markup: lookingForKeyboard(profile, cancelRow) });
   } else if (field === "location") {
@@ -713,57 +622,12 @@ async function sendEditPrompt(env, chatId, field, profile, source = null) {
   }
 }
 
-async function sendSurveyEditMenu(env, chatId, source = null) {
-  const rows = SURVEY.map((item, i) => [{ text: `${i + 1}. ${item.q.slice(0, 38)}`, callback_data: `survey_edit:${i}` }]);
-  rows.push([{ text: "Заповнити анкету заново", callback_data: "survey_start" }]);
-  rows.push([{ text: "Назад до анкети", callback_data: "show_survey" }]);
-  return deliverText(env, chatId, source, "<b>Редагувати анкету</b>\nОбери питання, яке хочеш змінити:", {
-    parse_mode: "HTML",
-    reply_markup: { inline_keyboard: rows },
-  });
-}
-
-async function sendSurveyEditQuestion(env, chatId, index, source = null) {
-  const item = SURVEY[index];
-  const buttons = item.a.map((answer, choice) => ({
-    text: answer,
-    callback_data: `survey_edit_answer:${index}:${choice}`,
-  }));
-  buttons.push({ text: "Скасувати", callback_data: "show_survey" });
-  return deliverText(env, chatId, source, `<b>Редагувати анкету</b>\n${index + 1}. ${escapeHtml(item.q)}`, {
-    parse_mode: "HTML",
-    reply_markup: { inline_keyboard: buttons.map((button) => [button]) },
-  });
-}
-
-async function startSurveyFromProfile(env, chatId, userId, profile, source = null) {
-  const state = { step: "survey", surveyIndex: 0, profile: { ...profile, survey: [] } };
-  await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
-  const sent = await sendSurveyQuestion(env, chatId, 0, source);
-  if (sent?.message_id) {
-    state.promptMessageId = sent.message_id;
-    state.promptHasPhoto = false;
-    await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
-  }
-}
-
-async function requestResetConfirmation(env, chatId, kind, source = null) {
-  const isProfile = kind === "profile";
-  return deliverText(env, chatId, source, isProfile
-      ? "Скинути профіль і видалити його дані та фото? Цю дію не можна скасувати."
-      : "Скинути відповіді анкети та почати її заново? Дані профілю залишаться.", {
-    reply_markup: { inline_keyboard: [[
-      { text: isProfile ? "Так, видалити профіль" : "Так, почати анкету заново", callback_data: `confirm_reset_${kind}` },
-      { text: "Скасувати", callback_data: "cancel_reset" },
-    ]] },
-  });
-}
-
 function question(step) {
   if (step === "name") return "Як тебе називати?";
   if (step === "birthdate") return "Коли твій день народження?\nВведи дату у форматі ДД.ММ.РРРР (наприклад, 15.06.2002).\nАбо натисни «Пропустити» і вкажи вік вручну.";
   if (step === "age") return "Скільки тобі років?";
   if (step === "gender") return "Твоя стать?";
+  if (step === "category") return "Як тобі знайомитися? Обери категорію.";
   if (step === "looking_for") return "Кого шукаєш? Можна обрати кілька варіантів. (необов'язково)";
   if (step === "location") return "Звідки ти? (необов'язково)";
   if (step === "bio") return "Розкажи трохи про себе\nКілька слів про свої інтереси та хобі — це буде твій опис у профілі. (необов'язково)";
@@ -780,6 +644,8 @@ async function sendQuestion(env, chatId, step, source = null) {
       { text: "Хлопець", callback_data: "gender:Хлопець" },
       { text: "Дівчина", callback_data: "gender:Дівчина" },
     ]] };
+  } else if (step === "category") {
+    reply_markup = categoryKeyboard("category");
   } else if (step === "looking_for") {
     reply_markup = lookingForKeyboard({});
   } else if (step === "interests") {
@@ -790,17 +656,6 @@ async function sendQuestion(env, chatId, step, source = null) {
     reply_markup = { inline_keyboard: [[{ text: "Пропустити", callback_data: `skip:${step}` }]] };
   }
   return deliverText(env, chatId, source, text, { reply_markup });
-}
-
-async function sendSurveyQuestion(env, chatId, index, source = null) {
-  const item = SURVEY[index];
-  const buttons = item.a.map((answer, choice) => ({
-    text: answer,
-    callback_data: `survey:${index}:${choice}`,
-  }));
-  return deliverText(env, chatId, source, `Анкета знайомств\n${index + 1}. ${item.q}`, {
-    reply_markup: { inline_keyboard: buttons.map((button) => [button]) },
-  });
 }
 
 async function saveAndAsk(env, chatId, userId, state, key, value, nextStep, source = null) {
@@ -816,56 +671,6 @@ async function saveAndAsk(env, chatId, userId, state, key, value, nextStep, sour
   return sent;
 }
 
-async function startSurvey(env, chatId, userId, state, source = null) {
-  state.step = "survey";
-  state.surveyIndex = 0;
-  state.profile.survey = [];
-  await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
-  const sent = await sendSurveyQuestion(env, chatId, 0, source || sourceFromState(state));
-  if (sent?.message_id) {
-    state.promptMessageId = sent.message_id;
-    state.promptHasPhoto = false;
-    await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
-  }
-  return sent;
-}
-
-async function saveSurveyAnswer(env, chatId, userId, state, choice, customAnswer = "", source = null) {
-  const src = source || sourceFromState(state);
-  const index = state.surveyIndex;
-  state.profile.survey[index] = {
-    question: SURVEY[index].q,
-    choice: ["А", "Б", "В", "Г", "Д"][choice],
-    answer: choice === 4 && SURVEY[index].other !== false ? customAnswer : SURVEY[index].a[choice],
-  };
-  state.surveyIndex += 1;
-  if (state.surveyIndex >= SURVEY.length) {
-    await env.PROFILES.put(`profile:${userId}`, JSON.stringify(state.profile));
-    try { await saveProfileToFirebase(env, state.profile); } catch (error) { console.error("Firestore save failed (KV kept):", error); }
-    await env.PROFILES.delete(`state:${userId}`);
-    await deliverText(env, chatId, src, "Дякую, анкету знайомств заповнено. Профіль і анкету відкривай кнопкою «Меню» біля поля повідомлення.", { reply_markup: MAIN_MENU });
-    return;
-  }
-  state.step = "survey";
-  await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
-  const sent = await sendSurveyQuestion(env, chatId, state.surveyIndex, src);
-  if (sent?.message_id) {
-    state.promptMessageId = sent.message_id;
-    state.promptHasPhoto = false;
-    await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
-  }
-}
-
-
-// ======================================================================
-// Рандом-знайомства та анонімний чат через бота
-// KV-ключі:
-//   profile:<id>        профіль (вже існує)
-//   rnd_seen:<id>       JSON-масив id, яких користувач уже бачив у рандомі
-//   rnd_view:<id>       id профілю, який зараз показано в рандомі
-//   chat:<id>           id співрозмовника, якщо чат активний
-//   invite:<from>:<to>  "1", поки запрошення очікує відповіді (TTL 1 доба)
-// ======================================================================
 const RANDOM_TEST_MODE = true; // поки в боті один користувач: можна бачити власний профіль
 
 function randomCaption(profile, testNote = false) {
@@ -1090,6 +895,10 @@ export default {
           await sendWelcome(env, chatId, userId, source);
           return new Response("ok");
         }
+        if (data === "start_menu") {
+          await sendStartMenu(env, chatId, source);
+          return new Response("ok");
+        }
         if (data === "welcome_back") {
           await sendWelcome(env, chatId, userId, source);
           return new Response("ok");
@@ -1104,14 +913,13 @@ export default {
           await startRegistration(env, chatId, userId);
           return new Response("ok");
         }
-        if (data === "search_interests" || data === "search_survey") {
+        if (data === "search_interests") {
           const existing = await getProfile(env, userId);
           if (!existing) {
             await telegram(env, "sendMessage", { chat_id: chatId, text: "Спочатку створи профіль. Натисни «Зареєструватися» або надішли /start." });
             return new Response("ok");
           }
-          const label = data === "search_interests" ? "за інтересами" : "за анкетою";
-          await telegram(env, "sendMessage", { chat_id: chatId, text: `Пошук ${label} скоро з’явиться. Ми вже працюємо над цим.` });
+          await telegram(env, "sendMessage", { chat_id: chatId, text: `Пошук за інтересами скоро з’явиться. Ми вже працюємо над цим.` });
           return new Response("ok");
         }
         if (data === "cancel_reset") {
@@ -1132,30 +940,10 @@ export default {
           await deleteProfileFromFirebase(env, userId);
           await env.PROFILES.delete(`profile:${userId}`);
           await env.PROFILES.delete(`state:${userId}`);
-          await deliverText(env, chatId, source, "Профіль, відповіді анкети та фото видалено. Надішли /start, щоб створити новий профіль.", { reply_markup: MAIN_MENU });
-          return new Response("ok");
-        }
-        if (data === "confirm_reset_survey") {
-          const savedProfile = await env.PROFILES.get(`profile:${userId}`, "json");
-          const currentState = await env.PROFILES.get(`state:${userId}`, "json");
-          const activeSurvey = currentState && ["survey", "survey_other"].includes(currentState.step)
-            ? currentState.profile
-            : savedProfile;
-          if (!activeSurvey) {
-            await deliverText(env, chatId, source, "Спочатку створи профіль командою /start.", { reply_markup: MAIN_MENU });
-            return new Response("ok");
-          }
-          activeSurvey.survey = [];
-          try { await saveProfileToFirebase(env, activeSurvey); } catch (error) { console.error("Firestore save failed (KV kept):", error); }
-          await env.PROFILES.put(`profile:${userId}`, JSON.stringify(activeSurvey));
-          const freshState = { step: "survey", surveyIndex: 0, profile: activeSurvey };
-          await env.PROFILES.put(`state:${userId}`, JSON.stringify(freshState));
-          const sent = await sendSurveyQuestion(env, chatId, 0, source);
-          if (sent?.message_id) { freshState.promptMessageId = sent.message_id; freshState.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(freshState)); }
+          await deliverText(env, chatId, source, "Профіль і фото видалено. Надішли /start, щоб створити новий профіль.", { reply_markup: MAIN_MENU });
           return new Response("ok");
         }
         if (data === "show_profile") { await showProfile(env, chatId, userId, source); return new Response("ok"); }
-        if (data === "show_survey") { await showSurvey(env, chatId, userId, "", source); return new Response("ok"); }
         if (data === "edit_profile_menu") {
           const p = await getProfile(env, userId);
           if (!p) { await deliverText(env, chatId, source, "Профіль ще не створено. Надішли /start, щоб почати.", { reply_markup: MAIN_MENU }); return new Response("ok"); }
@@ -1167,13 +955,12 @@ export default {
         if (data === "edit_cancel") {
           const st = await env.PROFILES.get(`state:${userId}`, "json");
           await env.PROFILES.delete(`state:${userId}`);
-          if (st?.step === "survey_edit_other") await showSurvey(env, chatId, userId, "", source);
-          else await showProfile(env, chatId, userId, source);
+          await showProfile(env, chatId, userId, source);
           return new Response("ok");
         }
         if (data.startsWith("edit:")) {
           const field = data.slice("edit:".length);
-          if (["name", "birthdate", "age", "gender", "looking_for", "location", "bio", "photo", "interests"].includes(field)) {
+          if (["name", "birthdate", "age", "gender", "category", "looking_for", "location", "bio", "photo", "interests"].includes(field)) {
             const p = await getProfile(env, userId);
             if (!p) { await deliverText(env, chatId, source, "Профіль ще не створено. Надішли /start, щоб почати.", { reply_markup: MAIN_MENU }); return new Response("ok"); }
             const editState = { step: "edit", editField: field, profile: p };
@@ -1216,6 +1003,16 @@ export default {
           await deliverText(env, chatId, source, "Кого шукаєш? Можна обрати кілька варіантів.", { reply_markup: lookingForKeyboard(st.profile, cancelRow) });
           return new Response("ok");
         }
+        if (data.startsWith("edit_category:")) {
+          const category = data.slice("edit_category:".length);
+          const st = await env.PROFILES.get(`state:${userId}`, "json");
+          if (st?.step === "edit" && st.editField === "category" && Object.hasOwn(CATEGORIES, category)) {
+            st.profile.category = category;
+            await persistProfile(env, userId, st.profile);
+            await showProfile(env, chatId, userId, source);
+          }
+          return new Response("ok");
+        }
         if (data === "edit_remove_photo") {
           const st = await env.PROFILES.get(`state:${userId}`, "json");
           if (st?.step === "edit" && st.editField === "photo") {
@@ -1251,7 +1048,8 @@ export default {
               await persistProfile(env, userId, profile);
               await showProfile(env, chatId, userId, source);
             } else {
-              await startSurvey(env, chatId, userId, st, source);
+              await persistProfile(env, userId, profile);
+              await showProfile(env, chatId, userId, source);
             }
             return new Response("ok");
           }
@@ -1300,44 +1098,6 @@ export default {
           }
           return new Response("ok");
         }
-        if (data === "survey_start") {
-          const p = await getProfile(env, userId);
-          if (!p) { await deliverText(env, chatId, source, "Спочатку створи профіль командою /start.", { reply_markup: MAIN_MENU }); return new Response("ok"); }
-          await startSurveyFromProfile(env, chatId, userId, p, source);
-          return new Response("ok");
-        }
-        if (data === "edit_survey_menu") {
-          const p = await getProfile(env, userId);
-          if (!p) { await deliverText(env, chatId, source, "Профіль ще не створено. Надішли /start, щоб почати.", { reply_markup: MAIN_MENU }); return new Response("ok"); }
-          await sendSurveyEditMenu(env, chatId, source);
-          return new Response("ok");
-        }
-        if (data.startsWith("survey_edit_answer:")) {
-          const [, indexText, choiceText] = data.split(":");
-          const index = Number(indexText);
-          const choice = Number(choiceText);
-          if (Number.isInteger(index) && index >= 0 && index < SURVEY.length && Number.isInteger(choice) && choice >= 0 && choice <= 4) {
-            const p = await getProfile(env, userId);
-            if (!p) { await deliverText(env, chatId, source, "Профіль ще не створено. Надішли /start, щоб почати.", { reply_markup: MAIN_MENU }); return new Response("ok"); }
-            if (choice === 4 && SURVEY[index].other !== false) {
-              const editOtherState = { step: "survey_edit_other", editIndex: index, profile: p };
-              await env.PROFILES.put(`state:${userId}`, JSON.stringify(editOtherState));
-              const sent = await deliverText(env, chatId, source, "Напиши свій варіант відповіді.", { reply_markup: { inline_keyboard: [[{ text: "Скасувати", callback_data: "edit_cancel" }]] } });
-              if (sent?.message_id) { editOtherState.promptMessageId = sent.message_id; editOtherState.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(editOtherState)); }
-            } else {
-              if (!Array.isArray(p.survey)) p.survey = [];
-              p.survey[index] = { question: SURVEY[index].q, choice: ["А", "Б", "В", "Г", "Д"][choice], answer: SURVEY[index].a[choice] };
-              await persistProfile(env, userId, p);
-              await showSurvey(env, chatId, userId, "Відповідь оновлено.\n", source);
-            }
-          }
-          return new Response("ok");
-        }
-        if (data.startsWith("survey_edit:")) {
-          const index = Number(data.slice("survey_edit:".length));
-          if (Number.isInteger(index) && index >= 0 && index < SURVEY.length) await sendSurveyEditQuestion(env, chatId, index, source);
-          return new Response("ok");
-        }
         const state = await env.PROFILES.get(`state:${userId}`, "json");
         if (!state) {
           await deliverText(env, chatId, source, "Почни створення профілю командою /start.");
@@ -1346,7 +1106,10 @@ export default {
 
         if (data.startsWith("gender:") && state.step === "gender") {
           const gender = data.slice("gender:".length);
-          if (["Хлопець", "Дівчина"].includes(gender)) await saveAndAsk(env, chatId, userId, state, "gender", gender, "looking_for", source);
+          if (["Хлопець", "Дівчина"].includes(gender)) await saveAndAsk(env, chatId, userId, state, "gender", gender, "category", source);
+        } else if (data.startsWith("category:") && state.step === "category") {
+          const category = data.slice("category:".length);
+          if (Object.hasOwn(CATEGORIES, category)) await saveAndAsk(env, chatId, userId, state, "category", category, "looking_for", source);
         } else if (data.startsWith("skip:") && state.step === data.slice("skip:".length)) {
           const skipped = data.slice("skip:".length);
           if (skipped === "birthdate") await saveAndAsk(env, chatId, userId, state, "birthdate", "", "age", source);
@@ -1355,21 +1118,6 @@ export default {
           if (skipped === "photo") {
             if (!Array.isArray(state.profile.interests)) state.profile.interests = [];
             await saveAndAsk(env, chatId, userId, state, "interests", state.profile.interests, "interests", source);
-          }
-        } else if (data.startsWith("survey:") && state.step === "survey") {
-          const [, indexText, choiceText] = data.split(":");
-          const index = Number(indexText);
-          const choice = Number(choiceText);
-          if (index === state.surveyIndex && Number.isInteger(choice) && choice >= 0 && choice <= 4) {
-            if (choice === 4 && SURVEY[index].other !== false) {
-              state.step = "survey_other";
-              state.pendingChoice = choice;
-              await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
-              const sent = await deliverText(env, chatId, source, "Напиши свій варіант відповіді.");
-              if (sent?.message_id) { state.promptMessageId = sent.message_id; state.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(state)); }
-            } else {
-              await saveSurveyAnswer(env, chatId, userId, state, choice, "", source);
-            }
           }
         }
         return new Response("ok");
@@ -1383,9 +1131,12 @@ export default {
       // Register bot commands and remove old keyboards (with reset buttons).
       await ensureMainMenu(env, chatId, userId);
 
+      const unfinished = await env.PROFILES.get(`state:${userId}`, "json");
+      if (unfinished?.step?.startsWith("survey")) await persistProfile(env, userId, unfinished.profile);
+
       if (/^\/start(?:@\w+)?(?:\s|$)/i.test(text)) {
         await registerBotCommands(env);
-        await sendStartMenu(env, chatId, userId);
+        await sendStartMenu(env, chatId);
         return new Response("ok");
       }
 
@@ -1393,11 +1144,6 @@ export default {
       // extra pop-up messages. Old bottom-button texts still work.
       if (text === "Мій профіль" || /^\/profile(?:@\w+)?(?:\s|$)/i.test(text)) {
         await showProfile(env, chatId, userId);
-        await deleteMessageQuiet(env, chatId, message.message_id);
-        return new Response("ok");
-      }
-      if (text === "Моя анкета" || /^\/survey(?:@\w+)?(?:\s|$)/i.test(text)) {
-        await showSurvey(env, chatId, userId);
         await deleteMessageQuiet(env, chatId, message.message_id);
         return new Response("ok");
       }
@@ -1459,27 +1205,13 @@ export default {
             return new Response("ok");
           }
           state.profile.age = age;
-        } else if (field === "gender" || field === "looking_for") {
+        } else if (field === "gender" || field === "category" || field === "looking_for") {
           await sendEditPrompt(env, chatId, field, state.profile, sourceFromState(state));
           return new Response("ok");
         } else if (field === "location") state.profile.location = text.slice(0, 120);
         else if (field === "bio") setBio(state.profile, text.slice(0, 400));
         await persistProfile(env, userId, state.profile);
         await showProfile(env, chatId, userId, sourceFromState(state));
-        await deleteMessageQuiet(env, chatId, message.message_id);
-        return new Response("ok");
-      }
-
-      if (state.step === "survey_edit_other") {
-        if (!text) {
-          await deliverText(env, chatId, sourceFromState(state), "Напиши свій варіант відповіді текстом.");
-          return new Response("ok");
-        }
-        const idx = state.editIndex;
-        if (!Array.isArray(state.profile.survey)) state.profile.survey = [];
-        state.profile.survey[idx] = { question: SURVEY[idx].q, choice: "Д", answer: text.slice(0, 500) };
-        await persistProfile(env, userId, state.profile);
-        await showSurvey(env, chatId, userId, "Відповідь оновлено.\n", sourceFromState(state));
         await deleteMessageQuiet(env, chatId, message.message_id);
         return new Response("ok");
       }
@@ -1510,6 +1242,8 @@ await deleteMessageQuiet(env, chatId, message.message_id);
 await deleteMessageQuiet(env, chatId, message.message_id);
       } else if (state.step === "gender") {
         await sendQuestion(env, chatId, "gender", sourceFromState(state));
+      } else if (state.step === "category") {
+        await sendQuestion(env, chatId, "category", sourceFromState(state));
       } else if (state.step === "looking_for") {
         await sendQuestion(env, chatId, "looking_for", sourceFromState(state));
       } else if (state.step === "location") {
@@ -1532,15 +1266,6 @@ await deleteMessageQuiet(env, chatId, message.message_id);
         state.profile.photo_public_id = storedPhoto.photo_public_id;
         if (!Array.isArray(state.profile.interests)) state.profile.interests = [];
         await saveAndAsk(env, chatId, userId, state, "interests", state.profile.interests, "interests");
-      } else if (state.step === "survey_other") {
-        if (!text) {
-          await deliverText(env, chatId, sourceFromState(state), "Напиши свій варіант відповіді текстом.");
-          return new Response("ok");
-        }
-        await saveSurveyAnswer(env, chatId, userId, state, state.pendingChoice, text.slice(0, 500));
-await deleteMessageQuiet(env, chatId, message.message_id);
-      } else if (state.step === "survey") {
-        await sendSurveyQuestion(env, chatId, state.surveyIndex, sourceFromState(state));
       }
       return new Response("ok");
     } catch {
