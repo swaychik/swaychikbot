@@ -1,28 +1,31 @@
 const START_TEXT = "Створення профілю\nЯк тебе називати?";
 
-const WELCOME_PHOTO = "https://media.base44.com/images/public/6a426b8d6353b91bcffc2d35/315b4dda9f1e80f42fed6e2c560251f0_7e052a37065078df522f751c2e16755c_19D03DBB-E6CC-456D-B9DD-F4424F76E07E.jpg";
-// Welcome post shown on /start: one photo post with the text as the
-// caption (limit 1024 characters) and the buttons under it.
-const WELCOME_TEXT = [
-  "<b>Що є в Swaychik?</b>",
+// /start: text only (no photo) with two ways to get acquainted.
+// Telegram buttons hold one line, so descriptions live in the message text.
+const START_MENU_TEXT = [
+  "<b>Привіт! Радий тебе бачити</b>",
   "",
-  "<b>Профіль та інтереси</b>",
-  "Створюй і редагуй свій профіль, додавай інтереси та розповідай про себе.",
+  "Тут ти можеш знайти нових друзів, познайомитися з цікавими людьми та поспілкуватися з тими, хто тебе розуміє.",
   "",
-  "<b>Анкета</b>",
-  "Відповідай на запитання — бот підбиратиме людей зі схожими поглядами та інтересами.",
+  "<b>Як ти хочеш знайомитися?</b>",
   "",
-  "<b>Вибір міста</b>",
-  "Обирай своє місто, щоб знаходити людей із потрібного населеного пункту.",
+  "🤝 <b>Мені складно знайомитися</b>",
+  "<i>Для сором'язливих і несоціальних людей, яким потрібен комфортний початок спілкування.</i>",
   "",
-  "<b>Вікова категорія</b>",
-  "Обирай віковий діапазон людей, з якими хочеш познайомитися.",
-  "",
-  "<b>Пошук двійника</b>",
-  "Знаходь людей, які мають із тобою багато спільного.",
-  "",
-  "<b>То з чого почнемо?</b>",
+  "👥 <b>Я відкритий до знайомств</b>",
+  "<i>Для тих, хто легко знайомиться та хоче розширити своє коло спілкування.</i>",
 ].join("\n");
+
+const START_MENU_KEYBOARD = { inline_keyboard: [
+  [{ text: "🤝 Мені складно знайомитися", callback_data: "mode:shy" }],
+  [{ text: "👥 Я відкритий до знайомств", callback_data: "mode:open" }],
+] };
+
+const WELCOME_TEXT = "<b>То з чого почнемо?</b>";
+
+async function sendStartMenu(env, chatId, source = null) {
+  return deliverText(env, chatId, source, START_MENU_TEXT, { parse_mode: "HTML", reply_markup: START_MENU_KEYBOARD });
+}
 
 // "Зареєструватися" is shown only to users who have no profile yet.
 function welcomeKeyboard(hasProfile) {
@@ -38,7 +41,7 @@ function welcomeKeyboard(hasProfile) {
 async function sendWelcome(env, chatId, userId, source = null) {
   const profile = await getProfile(env, userId);
   const reply_markup = welcomeKeyboard(!!profile);
-  await deliverPhoto(env, chatId, source, WELCOME_PHOTO, WELCOME_TEXT, reply_markup);
+  await deliverText(env, chatId, source, WELCOME_TEXT, { parse_mode: "HTML", reply_markup });
 }
 
 async function startRegistration(env, chatId, userId) {
@@ -1031,6 +1034,11 @@ export default {
         await ensureMainMenu(env, chatId, userId);
 
         if (await handleRandomCallback(env, data, chatId, userId, source)) return new Response("ok");
+        if (data === "mode:shy" || data === "mode:open") {
+          await env.PROFILES.put(`mode:${userId}`, data.slice("mode:".length));
+          await sendWelcome(env, chatId, userId, source);
+          return new Response("ok");
+        }
         if (data === "welcome_back") {
           await sendWelcome(env, chatId, userId, source);
           return new Response("ok");
@@ -1326,7 +1334,7 @@ export default {
 
       if (/^\/start(?:@\w+)?(?:\s|$)/i.test(text)) {
         await registerBotCommands(env);
-        await sendWelcome(env, chatId, userId);
+        await sendStartMenu(env, chatId);
         return new Response("ok");
       }
 
