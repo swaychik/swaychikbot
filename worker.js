@@ -1,19 +1,13 @@
 const START_TEXT = "Створення профілю\nЯк тебе називати?";
 
 // /start: text only (no photo) with two ways to get acquainted.
-// Telegram buttons hold one line, so descriptions live in the message text.
+// Telegram buttons hold one plain line, so the description is shown after the choice.
 const START_MENU_TEXT = [
   "<b>Привіт! Радий тебе бачити</b>",
   "",
   "Тут ти можеш знайти нових друзів, познайомитися з цікавими людьми та поспілкуватися з тими, хто тебе розуміє.",
   "",
   "<b>Як ти хочеш знайомитися?</b>",
-  "",
-  "🤝 <b>Мені складно знайомитися</b>",
-  "<i>Для сором'язливих і несоціальних людей, яким потрібен комфортний початок спілкування.</i>",
-  "",
-  "👥 <b>Я відкритий до знайомств</b>",
-  "<i>Для тих, хто легко знайомиться та хоче розширити своє коло спілкування.</i>",
 ].join("\n");
 
 const START_MENU_KEYBOARD = { inline_keyboard: [
@@ -22,6 +16,11 @@ const START_MENU_KEYBOARD = { inline_keyboard: [
 ] };
 
 const WELCOME_TEXT = "<b>То з чого почнемо?</b>";
+
+const MODE_TEXT = {
+  shy: "🤝 <b>Мені складно знайомитися</b>\nДля сором'язливих і несоціальних людей, яким потрібен комфортний початок спілкування.",
+  open: "👥 <b>Я відкритий до знайомств</b>\nДля тих, хто легко знайомиться та хоче розширити своє коло спілкування.",
+};
 
 async function sendStartMenu(env, chatId, source = null) {
   return deliverText(env, chatId, source, START_MENU_TEXT, { parse_mode: "HTML", reply_markup: START_MENU_KEYBOARD });
@@ -39,9 +38,11 @@ function welcomeKeyboard(hasProfile) {
 }
 
 async function sendWelcome(env, chatId, userId, source = null) {
+  const mode = await env.PROFILES.get(`mode:${userId}`);
+  const text = MODE_TEXT[mode] ? `${MODE_TEXT[mode]}\n\n${WELCOME_TEXT}` : WELCOME_TEXT;
   const profile = await getProfile(env, userId);
   const reply_markup = welcomeKeyboard(!!profile);
-  await deliverText(env, chatId, source, WELCOME_TEXT, { parse_mode: "HTML", reply_markup });
+  await deliverText(env, chatId, source, text, { parse_mode: "HTML", reply_markup });
 }
 
 async function startRegistration(env, chatId, userId) {
