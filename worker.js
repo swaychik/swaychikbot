@@ -22,8 +22,58 @@ const MODE_TEXT = {
   open: "👥 <b>Я відкритий до знайомств</b>\nДля тих, хто легко знайомиться та хоче розширити своє коло спілкування.",
 };
 
-async function sendStartMenu(env, chatId, source = null) {
-  return deliverText(env, chatId, source, START_MENU_TEXT, { parse_mode: "HTML", reply_markup: START_MENU_KEYBOARD });
+// Lucide "heart-handshake" and "users-round" (ISC license) as a custom emoji
+// pack: Telegram buttons can show only custom emoji as icons. Telegram allows
+// that only if the bot owner has Premium, otherwise the plain emoji stay.
+const ICONS = [
+  { emoji: "🤝", png: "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" },
+  { emoji: "👥", png: "iVBORw0KGgoAAAANSUhEUgAAAGQAAABkCAYAAABw4pVUAAAACXBIWXMAAAsTAAALEwEAmpwYAAAIaklEQVR42u1debCOVRg/rouy3RuT5co6RXbNMIhSZGxjKW7ITIbEZMZcg+LaxzQNMpZMU5psuYaxVAo1aoQyikYiSYiRorKUsuTi9JzuuTPGcs/veb/3e8/5vu/8Zp7/7n3e57y/9zvLsx0hPDw8PDw8PDw8PDw8UhxSypok3UhGkcwmWUCyimQxyXySSSR9SZqRFPdvLHwCipN0JllIclTy8BfJByTPk2T6txkbERVIppD8KsPBJZI8ksb+7fKIuJtkKsl5GR9cJ1lLUjtGO9NJhmhdG0gmkFRMNjKeIDkio8FFktwg6wz9TxmSbbfR+RtJr2RZJ9Sv4pqMHltIspj2zjToXEpSOlHJKK1/8jZxgqQRw+ZTgM4dJPcmGhkZJNulGzhL0hpcO1AcUtv0RCHjLj1dxLIG7CH5RJ9DNmhy/4iRlEaA7T8xdB5QO0bXyShGsjrAC/uBZCJJ86IWY314HKzJuhZg+qpisH80U+cX6gN0mZAc5oB26dN5sQDPqqsXWQ4xmw2Ep5G8zRzDPFfJaEzyLziICyTD1QsI4bmt9S8MRS6gM5sxRarzTxcXp6rPwQGoebphyM8vqw9y6BpVG9CZRbIb1HlcHXxdImQAYyHMiuOZB51u1oA6yzE2KC+5Qoaad78HF9UaERxE14LTTCNQZ3mSb8Cd3D0uEPIkYGw+SduI7CkHrinLGDrrgD640S4Qsh4wdHrENrUAdl+XOK577eo3YZ9tMirpr78oKHdEGQu2LQVe4BDm1PwtoLOFTUIGAgaOtWRbPeBXso6pszcw3mk2CVliMO6KTUccPftTg31/ctz02t910uRltknIIYNxGy1PqUOAL7oJU+drwNpUysZgS5FcdXnXQc+vBRDydBymrQY2BtsAMOwxB3aBpw02TmLqywLG3cXGQB8FDKvmACFfGmx8LYCb6JJB5zAbA+0GEFLaAUI2GmxcFECnKW4yxsZAnwIIKe4AIe8abFwRB0JG2RhoJ4CQ8g4Qsslg41sBdJ4w6BxpY6CtAULqOUDIPoONs5j6SgK7y0E2BlodIKSnZTLSgQU4h6mzPjDudraCUv8YDJthmZBWwMvrzNQ5DNBZ3daAdxoM22uZkKlhvzwg3nI6jNB00AHPAAbczGJY2eTaOczUWZHkskHnaptfILLTWmrJtp6AbQuYOnMBnS/YJKQkkJ2RH7VvR4dykbBrB+av45xB31Xr3gld3YQkPqdFaNNIwKafOTapEz2g80PhwD6/IZisNj4iex4CtroKExk6s8HMkx5CuJF5gmR6KNKy42xHNZJjYElcJqizJbC9lzq8myYcylrMB4xWO5Q+cYx9HAS/5AmgzodJzoA6OwnhVvbibNDwq7pMLC3EZz8OhFYLcRCJ6KkPB5z6FD4Swr3cXpUPdZhZ4dQgxmeqJLY5gG/pxo+hHRhayAd1nnEh7nOngTQHDk43b4nfUQsx8zmV9a+MWzMyBdT/I0NnbyHcrhEZpFM1ufhOeV51JuSDKi1Tn7bLakdmB5U/q93p+QH0v49Mk6DTtBAzhUiMKqpc6RZ2oNFLJiFbnMp6B4p3rjtAhirSyWDazpmyVCptiUQhZTBzTQkbeUFypJiL+v9hYGfOIEDDgL2WyPhbu98zAtrem7HtdXs9IeO6y4JKWheg4hPjZYDiTH1KPyXx0rZerhFxnywoZXYR6ozUNcCYajM8AKpop5YrNYajdDGn61jFrS/XPrKjoP6dVnJ7b+rasEYmFlSRZhvmOB9gTF+v2DyZH5fh9LxSAaWVJHO1zNH+sTla5upmZ9uAfF0EVwJknDTVmwUTVHl4/ajJ6Agadyfs0bugdgG3pioOM0KfA67EYMernMYFsqDNIIKtQRoiBCWjH6NJwI04r7/2pnEorcthNhC4ue1SOuN5b4J6n4mCjGyGd/VGj+jkeJcN6zrAvgHPPnnoF60b7CBNBU7GNZ1Wxx0uM9vuKW9uJQu1888GWGteZwblkKlyXLwG2YzZL/FYVLXpBjf9eiYpLzL0zwH0nQrdAckoxi/EOld6SekzUg5jzbuGpgfp93JCRp2rRQqXM8iY56KjjWxqr5MbJPhVVwH19gf0HeFsGkwPHMpYL8YI4bSzU3V4+D3MOLler/ZHsuPSc/BZcABjhUiIkEATIAOxEP1CbKCwOar2FAqzhUioJp0dwN3iL8i2VQWogHwwNYPUicXotmDEb1NCBGduHd9w8GObBeobEdfsTWluS1G4+FUVImEbPS8H/WxVwZQkk7d7Z1BDW4JfT1chErrzdiaYYDczJIKvB8rhkgVXQZiwVoik6Es/AAwHVwB09QB0DeQaWAPIZr9orY4uPgfHrcCLzAFvgDAlZi/kGjgBMG6+EEl1e0N7YMxfg7pM/e4PcY07AAR2agqRdPebIG1uGwN6xgHrSCan2EWG3YoiQQjpI0PoFqePCya0QY0aI11sPRRdvaSpFmQ7uP01nd+GipDmv5OhOcncJGUBMF2XA/SYMlReRttQmOIdS4RI6nuyeoRx9qK/+cygY3FYHeIGJjkhGUB4eiKgJ8+g42PEmF4AITWFSPrb5HbJGDtiS3OjzG0ihO3a+cjSWuwSsiRWfxT9zfSYzzTSfLPALiFS4r5FU7HROUDHeIOO3Ygh7xmUrEwRQpAmAekxbg6WheFufyNFCOkIEJIJBKz2F1EJ3AIx5CtTymWKENIqjB5b9Df3y1vvVbkAx9aBApvJKUII0sKvLqPFYHddPfwcK2EQWEP6pwghZQzx9suRXL8hi26MrFwmZYVImZutF8d0yg7RkGm3cYypNKBHhEipq8YzdG27vE29e0bUxrTUOasr9GGxshApef97CR3eXaRlQMLUo3t4eHh4eHh4eHh4eAD4D0y4MrrTINhVAAAAAElFTkSuQmCC" },
+];
+
+async function getIconIds(env, userId) {
+  const saved = await env.PROFILES.get("icon_ids", "json");
+  if (saved) return saved;
+  const token = env.SWAYCHIK_BOT || env.TELEGRAM_BOT_TOKEN;
+  const me = await telegram(env, "getMe", {});
+  const name = `lucide_icons_by_${me.result.username}`;
+  let set;
+  try {
+    set = await telegram(env, "getStickerSet", { name });
+  } catch {
+    const form = new FormData();
+    form.set("user_id", String(userId));
+    form.set("name", name);
+    form.set("title", "Lucide icons");
+    form.set("sticker_type", "custom_emoji");
+    form.set("needs_repainting", "true"); // follows the button text color
+    form.set("stickers", JSON.stringify(ICONS.map((icon, i) => ({ sticker: `attach://icon${i}`, format: "static", emoji_list: [icon.emoji] }))));
+    ICONS.forEach((icon, i) => form.set(`icon${i}`, new Blob([Uint8Array.from(atob(icon.png), (c) => c.charCodeAt(0))], { type: "image/png" }), `icon${i}.png`));
+    const response = await fetch(`https://api.telegram.org/bot${token}/createNewStickerSet`, { method: "POST", body: form });
+    if (!response.ok) throw new Error(`createNewStickerSet failed ${await response.text()}`);
+    set = await telegram(env, "getStickerSet", { name });
+  }
+  const ids = set.result.stickers.map((sticker) => sticker.custom_emoji_id);
+  await env.PROFILES.put("icon_ids", JSON.stringify(ids));
+  return ids;
+}
+
+async function sendStartMenu(env, chatId, userId) {
+  const options = { parse_mode: "HTML", reply_markup: START_MENU_KEYBOARD };
+  try {
+    const ids = await getIconIds(env, userId);
+    const reply_markup = { inline_keyboard: START_MENU_KEYBOARD.inline_keyboard.map(([button], i) => (
+      [{ ...button, text: button.text.replace(`${ICONS[i].emoji} `, ""), icon_custom_emoji_id: ids[i] }]
+    )) };
+    const sent = await deliverText(env, chatId, null, START_MENU_TEXT, { ...options, reply_markup });
+    // Telegram may drop the icons silently: put the emoji back then.
+    if (!sent?.reply_markup?.inline_keyboard?.[0]?.[0]?.icon_custom_emoji_id) {
+      await telegram(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: sent.message_id, reply_markup: START_MENU_KEYBOARD });
+    }
+    return sent;
+  } catch (error) {
+    console.error("custom icons unavailable:", error.message);
+    return deliverText(env, chatId, null, START_MENU_TEXT, options);
+  }
 }
 
 // "Зареєструватися" is shown only to users who have no profile yet.
@@ -1335,7 +1385,7 @@ export default {
 
       if (/^\/start(?:@\w+)?(?:\s|$)/i.test(text)) {
         await registerBotCommands(env);
-        await sendStartMenu(env, chatId);
+        await sendStartMenu(env, chatId, userId);
         return new Response("ok");
       }
 
