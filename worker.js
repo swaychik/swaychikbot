@@ -211,13 +211,12 @@ function characterKeyboard(profile, extraRow) {
 const LOOKING_FOR = ["Друга", "Подругу", "Дівчину", "Хлопця", "Спілкування"];
 
 function profileLookingFor(profile) {
-  return Array.isArray(profile?.looking_for) ? LOOKING_FOR.filter((item) => profile.looking_for.includes(item)) : [];
+  return Array.isArray(profile?.looking_for) ? LOOKING_FOR.filter((item) => profile.looking_for.includes(item)).slice(0, 1) : [];
 }
 
 function lookingForKeyboard(profile, extraRow) {
   const selected = profileLookingFor(profile);
   const rows = LOOKING_FOR.map((item, i) => [{ text: selected.includes(item) ? `+ ${item}` : item, callback_data: `lf:${i}` }]);
-  rows.push([{ text: "Готово", callback_data: "lf_done" }]);
   if (extraRow) rows.push(extraRow);
   return { inline_keyboard: rows };
 }
@@ -505,7 +504,7 @@ function profileCaption(profile, forOthers = false) {
   const ageLine = forOthers && profile.hide_birthdate
     ? `<b>Вік:</b> ${clean(parsedBirth ? calcAge(parsedBirth) : profile.age)}`
     : birth
-    ? `<b>Дата народження:</b> <b>${clean(birth)}</b>`
+    ? `<b>Дата народження:</b> <b>${clean(birth)}</b>${profile.hide_birthdate ? " <i>(інші бачать лише вік)</i>" : ""}`
     : `<b>Вік:</b> ${clean(profile.age)}`;
   const bio = profile.bio || profile.description || "";
   const interests = profileInterests(profile);
@@ -517,10 +516,10 @@ function profileCaption(profile, forOthers = false) {
     ageLine,
     `<b>Стать:</b> ${clean(profile.gender)}`,
     `<b>Звідки:</b> ${clean(profile.location)}`,
-    `<b>Характер:</b> ${character.length ? clean(character.join(", ")) : "—"}`,
     `<b>Кого шукаю:</b> ${lookingFor.length ? clean(lookingFor.join(", ")) : "—"}`,
-    `<b>Про себе:</b> ${bio ? clean(bio) : "—"}`,
+    `<b>Характер:</b> ${character.length ? clean(character.join(", ")) : "—"}`,
     `<b>Інтереси:</b> ${interests.length ? clean(interests.join(", ")) : "—"}`,
+    `<b>Про себе:</b> ${bio ? clean(bio) : "—"}`,
   ].join("\n");
 }
 
@@ -550,16 +549,16 @@ async function showProfile(env, chatId, userId, source = null) {
   }
 }
 
-async function sendProfileEditMenu(env, chatId, source = null) {
-  const profile = await getProfile(env, chatId);
+async function sendProfileEditMenu(env, chatId, source = null, saved = null) {
+  const profile = saved || await getProfile(env, chatId);
   return deliverText(env, chatId, source, "<b>Редагувати профіль</b>\nОбери, що хочеш змінити:", {
     parse_mode: "HTML",
     reply_markup: { inline_keyboard: [
       [{ text: "Ім’я", callback_data: "edit:name" }, { text: "Дата народження", callback_data: "edit:birthdate" }],
       [{ text: "Стать", callback_data: "edit:gender" }],
-      [{ text: "Звідки", callback_data: "edit:location" }, { text: "Про себе", callback_data: "edit:bio" }],
-      [{ text: "Кого шукаю", callback_data: "edit:looking_for" }],
+      [{ text: "Звідки", callback_data: "edit:location" }, { text: "Кого шукаю", callback_data: "edit:looking_for" }],
       [{ text: "Характер", callback_data: "edit:character" }, { text: "Інтереси", callback_data: "edit:interests" }],
+      [{ text: "Про себе", callback_data: "edit:bio" }],
       [{ text: "Фото", callback_data: "edit:photo" }],
       [{ text: `Показувати дату народження: ${profile?.hide_birthdate ? "ні" : "так"}`, callback_data: "toggle_birthdate" }],
       [{ text: "Видалити профіль", callback_data: "delete_profile_request" }],
@@ -635,7 +634,7 @@ async function sendEditPrompt(env, chatId, field, profile, source = null) {
   } else if (field === "character") {
     return deliverText(env, chatId, source, CHARACTER_TEXT, { reply_markup: characterKeyboard(profile, cancelRow) });
   } else if (field === "looking_for") {
-    return deliverText(env, chatId, source, "Кого шукаєш? Можна обрати кілька варіантів.", { reply_markup: lookingForKeyboard(profile, cancelRow) });
+    return deliverText(env, chatId, source, "Кого шукаєш? Обери один варіант.", { reply_markup: lookingForKeyboard(profile, cancelRow) });
   } else if (field === "location") {
     return deliverText(env, chatId, source, `Введи, звідки ти.\nЗараз: ${profile.location || "—"}`, { reply_markup: { inline_keyboard: [[{ text: "Очистити", callback_data: "edit_clear" }], cancelRow] } });
   } else if (field === "bio") {
@@ -651,7 +650,7 @@ function question(step) {
   if (step === "age") return "Скільки тобі років?";
   if (step === "gender") return "Твоя стать?";
   if (step === "character") return CHARACTER_TEXT;
-  if (step === "looking_for") return "Кого шукаєш? Можна обрати кілька варіантів. (необов'язково)";
+  if (step === "looking_for") return "Кого шукаєш? Обери один варіант. (необов'язково)";
   if (step === "location") return "Звідки ти? (необов'язково)";
   if (step === "bio") return "Розкажи трохи про себе\nКілька слів про свої інтереси та хобі — це буде твій опис у профілі. (необов'язково)";
   if (step === "photo") return "Додати фото? (необов'язково)";
@@ -670,7 +669,7 @@ async function sendQuestion(env, chatId, step, source = null) {
   } else if (step === "character") {
     reply_markup = characterKeyboard({});
   } else if (step === "looking_for") {
-    reply_markup = lookingForKeyboard({});
+    reply_markup = lookingForKeyboard({}, [{ text: "Пропустити", callback_data: "skip:looking_for" }]);
   } else if (step === "interests") {
     const profile = { interests: [] };
     text = `${question(step)}\n${interestsSummary(profile)}`;
@@ -681,8 +680,26 @@ async function sendQuestion(env, chatId, step, source = null) {
   return deliverText(env, chatId, source, text, { reply_markup });
 }
 
-async function saveAndAsk(env, chatId, userId, state, key, value, nextStep, source = null) {
+// Steps after gender, in profile order. Answered ones are skipped, so a
+// registration started under the old order neither repeats nor loses a step.
+const LATER_STEPS = ["location", "looking_for", "character", "interests", "photo", "bio"];
+
+async function saveAndAsk(env, chatId, userId, state, key, value, source = null) {
   state.profile[key] = value;
+  let nextStep = { name: "birthdate", birthdate: value ? "gender" : "age", age: "gender" }[key];
+  if (!nextStep) {
+    const p = state.profile;
+    const answered = {
+      location: "location" in p, looking_for: "looking_for" in p, character: "character" in p,
+      // the old flow stored an empty list on entering the interests step
+      interests: "interests" in p, photo: "photo_file_id" in p, bio: "bio" in p || "description" in p,
+    };
+    nextStep = LATER_STEPS.find((step) => !answered[step]);
+  }
+  if (!nextStep) {
+    await persistProfile(env, userId, state.profile);
+    return showProfile(env, chatId, userId, source || sourceFromState(state));
+  }
   state.step = nextStep;
   await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
   const sent = await sendQuestion(env, chatId, nextStep, source || sourceFromState(state));
@@ -994,22 +1011,18 @@ export default {
           const inCreate = st?.step === "looking_for";
           const inEdit = st?.step === "edit" && st.editField === "looking_for";
           if (!inCreate && !inEdit) return new Response("ok");
-          if (data === "lf_done") {
-            if (inEdit) {
-              await persistProfile(env, userId, st.profile);
-              await showProfile(env, chatId, userId, source);
-            } else {
-              await saveAndAsk(env, chatId, userId, st, "looking_for", profileLookingFor(st.profile), "character", source);
-            }
-            return new Response("ok");
+          // "lf_done" comes from the old multi-choice message.
+          if (data !== "lf_done") {
+            const item = LOOKING_FOR[Number(data.slice("lf:".length))];
+            if (!item) return new Response("ok");
+            st.profile.looking_for = [item];
           }
-          const item = LOOKING_FOR[Number(data.slice("lf:".length))];
-          if (!item) return new Response("ok");
-          const current = profileLookingFor(st.profile);
-          st.profile.looking_for = current.includes(item) ? current.filter((value) => value !== item) : [...current, item];
-          await env.PROFILES.put(`state:${userId}`, JSON.stringify(st));
-          const cancelRow = inEdit ? [{ text: "Скасувати", callback_data: "edit_cancel" }] : null;
-          await deliverText(env, chatId, source, "Кого шукаєш? Можна обрати кілька варіантів.", { reply_markup: lookingForKeyboard(st.profile, cancelRow) });
+          if (inEdit) {
+            await persistProfile(env, userId, st.profile);
+            await showProfile(env, chatId, userId, source);
+          } else {
+            await saveAndAsk(env, chatId, userId, st, "looking_for", profileLookingFor(st.profile), source);
+          }
           return new Response("ok");
         }
         if (data === "toggle_birthdate") {
@@ -1017,8 +1030,30 @@ export default {
           if (p) {
             p.hide_birthdate = !p.hide_birthdate;
             await persistProfile(env, userId, p);
-            await sendProfileEditMenu(env, chatId, source);
+            await sendProfileEditMenu(env, chatId, source, p);
           }
+          return new Response("ok");
+        }
+        if (data.startsWith("ch:") || data === "ch_done") {
+          const st = await env.PROFILES.get(`state:${userId}`, "json");
+          const inCreate = st?.step === "character";
+          const inEdit = st?.step === "edit" && st.editField === "character";
+          if (!inCreate && !inEdit) return new Response("ok");
+          if (data === "ch_done") {
+            if (inEdit) {
+              await persistProfile(env, userId, st.profile);
+              await showProfile(env, chatId, userId, source);
+            } else {
+              await saveAndAsk(env, chatId, userId, st, "character", profileCharacter(st.profile), source);
+            }
+            return new Response("ok");
+          }
+          const item = CHARACTERS[Number(data.slice("ch:".length))];
+          if (!item) return new Response("ok");
+          st.profile.character = toggleCharacter(profileCharacter(st.profile), item);
+          await env.PROFILES.put(`state:${userId}`, JSON.stringify(st));
+          const cancelRow = inEdit ? [{ text: "Скасувати", callback_data: "edit_cancel" }] : null;
+          await deliverText(env, chatId, source, CHARACTER_TEXT, { reply_markup: characterKeyboard(st.profile, cancelRow) });
           return new Response("ok");
         }
         if (data === "edit_remove_photo") {
@@ -1056,8 +1091,7 @@ export default {
               await persistProfile(env, userId, profile);
               await showProfile(env, chatId, userId, source);
             } else {
-              await persistProfile(env, userId, profile);
-              await showProfile(env, chatId, userId, source);
+              await saveAndAsk(env, chatId, userId, st, "interests", profile.interests, source);
             }
             return new Response("ok");
           }
@@ -1114,16 +1148,14 @@ export default {
 
         if (data.startsWith("gender:") && state.step === "gender") {
           const gender = data.slice("gender:".length);
-          if (["Хлопець", "Дівчина"].includes(gender)) await saveAndAsk(env, chatId, userId, state, "gender", gender, "looking_for", source);
+          if (["Хлопець", "Дівчина"].includes(gender)) await saveAndAsk(env, chatId, userId, state, "gender", gender, source);
         } else if (data.startsWith("skip:") && state.step === data.slice("skip:".length)) {
           const skipped = data.slice("skip:".length);
-          if (skipped === "birthdate") await saveAndAsk(env, chatId, userId, state, "birthdate", "", "age", source);
-          if (skipped === "location") await saveAndAsk(env, chatId, userId, state, "location", "", "bio", source);
-          if (skipped === "bio") { state.profile.description = ""; await saveAndAsk(env, chatId, userId, state, "bio", "", "photo", source); }
-          if (skipped === "photo") {
-            if (!Array.isArray(state.profile.interests)) state.profile.interests = [];
-            await saveAndAsk(env, chatId, userId, state, "interests", state.profile.interests, "interests", source);
-          }
+          if (skipped === "birthdate") await saveAndAsk(env, chatId, userId, state, "birthdate", "", source);
+          if (skipped === "location") await saveAndAsk(env, chatId, userId, state, "location", "", source);
+          if (skipped === "looking_for") await saveAndAsk(env, chatId, userId, state, "looking_for", [], source);
+          if (skipped === "bio") { state.profile.description = ""; await saveAndAsk(env, chatId, userId, state, "bio", "", source); }
+          if (skipped === "photo") await saveAndAsk(env, chatId, userId, state, "photo_file_id", "", source);
         }
         return new Response("ok");
       }
@@ -1228,7 +1260,7 @@ export default {
           await deliverText(env, chatId, sourceFromState(state), "Напиши, як тебе називати.");
           return new Response("ok");
         }
-        await saveAndAsk(env, chatId, userId, state, "name", text.slice(0, 100), "birthdate");
+        await saveAndAsk(env, chatId, userId, state, "name", text.slice(0, 100));
 await deleteMessageQuiet(env, chatId, message.message_id);
       } else if (state.step === "birthdate") {
         const parsed = parseBirthdate(text);
@@ -1237,7 +1269,7 @@ await deleteMessageQuiet(env, chatId, message.message_id);
           return new Response("ok");
         }
         state.profile.age = calcAge(parsed);
-        await saveAndAsk(env, chatId, userId, state, "birthdate", formatBirthdate(parsed), "gender");
+        await saveAndAsk(env, chatId, userId, state, "birthdate", formatBirthdate(parsed));
 await deleteMessageQuiet(env, chatId, message.message_id);
       } else if (state.step === "age") {
         const age = Number(text);
@@ -1245,7 +1277,7 @@ await deleteMessageQuiet(env, chatId, message.message_id);
           await deliverText(env, chatId, sourceFromState(state), "Введи вік числом від 1 до 120.");
           return new Response("ok");
         }
-        await saveAndAsk(env, chatId, userId, state, "age", age, "gender");
+        await saveAndAsk(env, chatId, userId, state, "age", age);
 await deleteMessageQuiet(env, chatId, message.message_id);
       } else if (state.step === "gender") {
         await sendQuestion(env, chatId, "gender", sourceFromState(state));
@@ -1254,12 +1286,12 @@ await deleteMessageQuiet(env, chatId, message.message_id);
       } else if (state.step === "looking_for") {
         await sendQuestion(env, chatId, "looking_for", sourceFromState(state));
       } else if (state.step === "location") {
-        await saveAndAsk(env, chatId, userId, state, "location", text.slice(0, 120), "bio");
+        await saveAndAsk(env, chatId, userId, state, "location", text.slice(0, 120));
 await deleteMessageQuiet(env, chatId, message.message_id);
       } else if (state.step === "bio") {
         const bio = text.slice(0, 400);
         state.profile.description = bio;
-        await saveAndAsk(env, chatId, userId, state, "bio", bio, "photo");
+        await saveAndAsk(env, chatId, userId, state, "bio", bio);
 await deleteMessageQuiet(env, chatId, message.message_id);
       } else if (state.step === "photo") {
         const photo = message.photo?.at(-1)?.file_id;
@@ -1271,8 +1303,7 @@ await deleteMessageQuiet(env, chatId, message.message_id);
         const storedPhoto = await uploadProfilePhoto(env, photo, userId);
         state.profile.photo_url = storedPhoto.photo_url;
         state.profile.photo_public_id = storedPhoto.photo_public_id;
-        if (!Array.isArray(state.profile.interests)) state.profile.interests = [];
-        await saveAndAsk(env, chatId, userId, state, "interests", state.profile.interests, "interests");
+        await saveAndAsk(env, chatId, userId, state, "photo_file_id", photo);
       }
       return new Response("ok");
     } catch {
