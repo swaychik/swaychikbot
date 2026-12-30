@@ -12,7 +12,7 @@ const START_MENU_TEXT = [
 
 const START_MENU_KEYBOARD = { inline_keyboard: [
   [{ text: "Мені складно знайомитися", callback_data: "mode:shy" }],
-  [{ text: "Я відкритий до знайомств", callback_data: "mode:open" }],
+  [{ text: "Знайомлюся нормально", callback_data: "mode:normal" }],
 ] };
 
 const WELCOME_TEXT = "<b>То з чого почнемо?</b>";
@@ -20,7 +20,6 @@ const WELCOME_TEXT = "<b>То з чого почнемо?</b>";
 const MODE_TEXT = {
   shy: "<b>Мені складно знайомитися</b>\nДля сором'язливих і несоціальних людей, яким потрібен комфортний початок спілкування.",
   normal: "<b>Знайомлюся нормально</b>\nДля тих, хто спокійно знайомиться, але без поспіху.",
-  open: "<b>Я відкритий до знайомств</b>\nДля тих, хто легко знайомиться та хоче розширити своє коло спілкування.",
 };
 
 async function sendStartMenu(env, chatId, source = null) {
@@ -179,7 +178,7 @@ const INTEREST_CATEGORIES = [
 ];
 
 const INTEREST_LIMIT = 20;
-const CATEGORIES = { shy: "Мені складно знайомитися", normal: "Знайомлюся нормально", open: "Я відкритий до знайомств" };
+const CATEGORIES = { shy: "Мені складно знайомитися", normal: "Знайомлюся нормально" };
 
 function categoryKeyboard(prefix, extraRow) {
   const rows = Object.entries(CATEGORIES).map(([id, title]) => [{ text: title, callback_data: `${prefix}:${id}` }]);
@@ -421,14 +420,9 @@ async function deliverText(env, chatId, source, text, options = {}) {
   if (parse_mode) payload.parse_mode = parse_mode;
   if (reply_markup) payload.reply_markup = reply_markup;
   if (source?.message_id && !reply_markup?.remove_keyboard) {
-    if (source.hasPhoto) {
-      if (text.length <= 1024) {
-        const captionPayload = { chat_id: chatId, message_id: source.message_id, caption: text };
-        if (parse_mode) captionPayload.parse_mode = parse_mode;
-        if (reply_markup) captionPayload.reply_markup = reply_markup;
-        if (await tryEdit(env, "editMessageCaption", captionPayload)) return { message_id: source.message_id };
-      }
-    } else if (await tryEdit(env, "editMessageText", { ...payload, message_id: source.message_id })) {
+    // A photo message can't turn into a text one (editing its caption would
+    // keep the avatar on the next screen): send anew and delete the photo.
+    if (!source.hasPhoto && await tryEdit(env, "editMessageText", { ...payload, message_id: source.message_id })) {
       return { message_id: source.message_id };
     }
     const sent = await telegram(env, "sendMessage", payload);
@@ -890,7 +884,7 @@ export default {
         await ensureMainMenu(env, chatId, userId);
 
         if (await handleRandomCallback(env, data, chatId, userId, source)) return new Response("ok");
-        if (data === "mode:shy" || data === "mode:open") {
+        if (data === "mode:shy" || data === "mode:normal") {
           await env.PROFILES.put(`mode:${userId}`, data.slice("mode:".length));
           await sendWelcome(env, chatId, userId, source);
           return new Response("ok");
