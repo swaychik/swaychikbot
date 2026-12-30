@@ -12,7 +12,6 @@ const START_MENU_TEXT = [
 
 const START_MENU_KEYBOARD = { inline_keyboard: [
   [{ text: "Мені складно знайомитися", callback_data: "mode:shy" }],
-  [{ text: "Знайомлюся нормально", callback_data: "mode:normal" }],
 ] };
 
 const WELCOME_TEXT = "<b>То з чого почнемо?</b>";
