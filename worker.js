@@ -1,25 +1,27 @@
 const START_TEXT = "Створення профілю\nЯк тебе називати?";
 
-// /start: text only (no photo) with two ways to get acquainted.
-// Telegram buttons hold one plain line, so the description is shown after the choice.
+// /start: text only, one button that opens the main menu.
 const START_MENU_TEXT = [
-  "<b>Привіт! Радий тебе бачити</b>",
+  "<b>Привіт!</b>",
   "",
-  "Тут ти можеш знайти нових друзів, познайомитися з цікавими людьми та поспілкуватися з тими, хто тебе розуміє.",
+  "Це Свайчик — бот для знайомств, де можна знайти нових друзів, цікавих співрозмовників та людей, з якими є про що поговорити.",
   "",
-  "<b>Як ти хочеш знайомитися?</b>",
+  "Створи свою анкету, переглядай інших користувачів та знаходь тих, з ким захочеться познайомитися.",
+  "",
+  "Керувати ботом можна за допомогою кнопок або команд, що починаються зі знака /.",
 ].join("\n");
 
 const START_MENU_KEYBOARD = { inline_keyboard: [
-  [{ text: "Мені складно знайомитися", callback_data: "mode:shy" }],
+  [{ text: "Знайомитися", callback_data: "welcome_back" }],
 ] };
 
-const WELCOME_TEXT = "<b>То з чого почнемо?</b>";
-
-const MODE_TEXT = {
-  shy: "<b>Мені складно знайомитися</b>\nДля сором'язливих і несоціальних людей, яким потрібен комфортний початок спілкування.",
-  normal: "<b>Знайомлюся нормально</b>\nДля тих, хто спокійно знайомиться, але без поспіху.",
-};
+const WELCOME_TEXT = [
+  "<b>Знайомства у своєму темпі</b>",
+  "",
+  "Тут можна познайомитися з людьми, знайти співрозмовника або просто почати спілкування без зайвих очікувань.",
+  "",
+  "<b>То з чого почнемо?</b>",
+].join("\n");
 
 async function sendStartMenu(env, chatId, source = null) {
   return deliverText(env, chatId, source, START_MENU_TEXT, { parse_mode: "HTML", reply_markup: START_MENU_KEYBOARD });
@@ -37,11 +39,9 @@ function welcomeKeyboard(hasProfile) {
 }
 
 async function sendWelcome(env, chatId, userId, source = null) {
-  const mode = await env.PROFILES.get(`mode:${userId}`);
-  const text = MODE_TEXT[mode] ? `${MODE_TEXT[mode]}\n\n${WELCOME_TEXT}` : WELCOME_TEXT;
   const profile = await getProfile(env, userId);
   const reply_markup = welcomeKeyboard(!!profile);
-  await deliverText(env, chatId, source, text, { parse_mode: "HTML", reply_markup });
+  await deliverText(env, chatId, source, WELCOME_TEXT, { parse_mode: "HTML", reply_markup });
 }
 
 async function startRegistration(env, chatId, userId) {
@@ -883,16 +883,11 @@ export default {
         await ensureMainMenu(env, chatId, userId);
 
         if (await handleRandomCallback(env, data, chatId, userId, source)) return new Response("ok");
-        if (data === "mode:shy" || data === "mode:normal") {
-          await env.PROFILES.put(`mode:${userId}`, data.slice("mode:".length));
-          await sendWelcome(env, chatId, userId, source);
-          return new Response("ok");
-        }
         if (data === "start_menu") {
           await sendStartMenu(env, chatId, source);
           return new Response("ok");
         }
-        if (data === "welcome_back") {
+        if (data === "welcome_back" || data.startsWith("mode:")) {
           await sendWelcome(env, chatId, userId, source);
           return new Response("ok");
         }
