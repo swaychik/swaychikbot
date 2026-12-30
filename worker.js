@@ -90,6 +90,8 @@ async function registerBotCommands(env) {
 
 async function ensureMainMenu(env, chatId, userId) {
   try {
+    // Drop a chat with yourself left over from the removed test mode.
+    if ((await env.PROFILES.get(`chat:${userId}`)) === String(userId)) await env.PROFILES.delete(`chat:${userId}`);
     await registerBotCommands(env);
     const seen = await env.PROFILES.get(`menu:${userId}`);
     if (seen === BOT_VERSION) return;
