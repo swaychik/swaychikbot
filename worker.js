@@ -495,7 +495,7 @@ async function persistProfile(env, userId, profile) {
 }
 
 // --- Location: country first, then any settlement ---------------------
-const COUNTRIES = ["Україна", "Польща", "Німеччина", "Чехія", "Молдова", "Туреччина", "Білорусь"];
+const COUNTRIES = ["Україна"];
 const LOWER_PARTS = ["на", "над", "під", "у", "де", "am", "an", "der", "de", "upon"];
 
 // "с. велика   білина" -> "Велика Білина"; null if it is not a place name.
@@ -668,7 +668,7 @@ function locationPrompt(state) {
   };
   const stage = locationStage(state);
   if (stage === "country") {
-    return { text: `${head}Обери країну та своє місце проживання. Так буде легше знаходити людей поблизу.\n\nНатисни на свою країну.`, keyboard: [...grid(COUNTRIES.map((name, i) => [i, name]), "loc_c"), ...extra] };
+    return { text: `${head}Обери країну та своє місце проживання. Так буде легше знаходити людей поблизу.\n\nНатисни «Україна».`, keyboard: [...grid(COUNTRIES.map((name, i) => [i, name]), "loc_c"), ...extra] };
   }
   const region = state.locType === "village" ? regionIndex(state.locRegion) : -1;
   const chosen = [state.locCountry, region >= 0 && regionTitle(region), state.locRaion !== undefined && `${RAIONS[state.locRaion][2]} р-н`].filter(Boolean).map(escapeHtml).join(", ");
