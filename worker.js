@@ -996,18 +996,61 @@ function commonTraits(a, b) {
   return [...profileInterests(a), ...profileCharacter(a)].filter((item) => item !== CHARACTER_UNKNOWN && theirs.has(item));
 }
 
-// Adults and minors are never matched with each other.
+// Adults and minors never see or message each other.
+function sameAgeGroup(a, b) {
+  const x = profileAge(a), y = profileAge(b);
+  return Boolean(x && y) && (x < 18) === (y < 18);
+}
+
+async function hiddenIds(env, userId) {
+  return (await env.PROFILES.get(`hidden:${userId}`, "json")) || [];
+}
+
+// Whether userId may see or contact targetId (age group and reports).
+async function canMeet(env, userId, targetId) {
+  if ((await hiddenIds(env, userId)).includes(String(targetId))) return false;
+  return sameAgeGroup(await getProfile(env, userId), await getProfile(env, targetId));
+}
+
 function isCompatible(a, b) {
   const x = profileAge(a), y = profileAge(b);
-  if (!x || !y || (x < 18) !== (y < 18)) return false;
+  if (!sameAgeGroup(a, b)) return false;
   return Math.abs(x - y) <= (x < 18 ? 2 : 5) && commonTraits(a, b).length > 0;
 }
 
 function randomCaption(profile, mode = "all", me = null) {
   const base = profileCaption(profile, true).replace(/^[^\n]*\n[━]+\n/, "");
   const title = titleBlock({ city: "Недалеко від мене", match: "Сумісність" }[mode] || "Випадковий профіль");
-  const shared = mode === "match" && me ? commonTraits(me, profile) : [];
-  return `${title}\n${base}${shared.length ? `\n\n<b>Спільне:</b> ${escapeHtml(shared.slice(0, 6).join(", "))}` : ""}`;
+  let note = "";
+  if (mode === "match" && me) {
+    note = isCompatible(me, profile)
+      ? `\n\n<b>Спільне:</b> ${escapeHtml(commonTraits(me, profile).slice(0, 6).join(", "))}`
+      : "\n\n<i>Схожих людей поки немає, тому це випадковий користувач.</i>";
+  }
+  return `${title}\n${base}${note}`;
+}
+
+const REPORT_REASONS = ["Спам або реклама", "Образи чи погрози", "Неприйнятне фото або текст", "Фейкова анкета", "Неправдивий вік", "Інше"];
+
+function reportKeyboard(targetId) {
+  return { inline_keyboard: [
+    ...REPORT_REASONS.map((reason, i) => [{ text: reason, callback_data: `rep:${i}:${targetId}` }]),
+    [{ text: "Скасувати", callback_data: `rep_no:${targetId}` }],
+  ] };
+}
+
+// Saves the report, hides both users from each other and tells the admin.
+async function saveReport(env, userId, targetId, reason) {
+  await env.PROFILES.put(`report:${targetId}:${userId}`, JSON.stringify({ reason, at: new Date().toISOString() }));
+  for (const [owner, other] of [[userId, targetId], [targetId, userId]]) {
+    const hidden = await hiddenIds(env, owner);
+    if (!hidden.includes(String(other))) await env.PROFILES.put(`hidden:${owner}`, JSON.stringify([...hidden, String(other)]));
+  }
+  if (!env.ADMIN_ID) return;
+  const target = await getProfile(env, targetId);
+  try {
+    await telegram(env, "sendMessage", { chat_id: Number(env.ADMIN_ID), text: `Скарга: ${reason}\nНа кого: ${target?.name || "—"} (ID ${targetId})\nВід кого: ID ${userId}` });
+  } catch (error) { console.error("report notify failed:", error); }
 }
 
 function randomKeyboard(targetId) {
@@ -1015,6 +1058,7 @@ function randomKeyboard(targetId) {
     inline_keyboard: [
       [{ text: "Спілкуватися", callback_data: `rnd_chat:${targetId}` }],
       [{ text: "Назад", callback_data: "rnd_back" }, { text: "Далі", callback_data: "rnd_next" }],
+      [{ text: "Поскаржитись", callback_data: `rnd_report:${targetId}` }],
     ],
   };
 }
@@ -1047,25 +1091,25 @@ async function showRandomProfile(env, chatId, userId, source = null, mode = null
     await deliverText(env, chatId, source, "Щоб шукати поруч, спочатку заново вкажи, звідки ти.", { reply_markup: { inline_keyboard: [[{ text: "Вказати, звідки я", callback_data: "edit:location" }], [{ text: "Назад", callback_data: "welcome_back" }]] } });
     return;
   }
-  if (mode === "match" && (!profileAge(me) || !commonTraits(me, me).length)) {
-    await deliverText(env, chatId, source, "<b>Сумісність</b>\n\nЩоб підібрати схожих людей, вкажи свій вік та обери характер або інтереси.", { parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "Заповнити профіль", callback_data: "edit_profile_menu" }], [{ text: "Назад", callback_data: "welcome_back" }]] } });
+  if (!profileAge(me)) {
+    await deliverText(env, chatId, source, "Щоб бачити інших користувачів, спочатку вкажи дату народження.", { reply_markup: { inline_keyboard: [[{ text: "Вказати дату народження", callback_data: "edit:birthdate" }], [{ text: "Назад", callback_data: "welcome_back" }]] } });
     return;
   }
-  const fits = (profile) => mode !== "match" || isCompatible(me, profile);
   await env.PROFILES.put(`rnd_mode:${userId}`, mode);
   // each kind of search has its own history
   let seen = mode !== previousMode ? [] : (await env.PROFILES.get(`rnd_seen:${userId}`, "json")) || [];
-  let others = (await listProfiles(env)).filter((item) => item.id !== String(userId));
+  const hidden = await hiddenIds(env, userId);
+  let others = (await listProfiles(env)).filter((item) => item.id !== String(userId) && !hidden.includes(item.id));
   if (mode === "city") {
     // profiles saved before the geo metadata are read once to get their place
     const matches = await Promise.all(others.map(async (item) =>
       sameArea(myGeo, item.geo === undefined ? geoOf(await env.PROFILES.get(`profile:${item.id}`, "json")) : item.geo)));
     others = others.filter((_, i) => matches[i]);
   }
-  if (mode === "match") {
-    const matches = await Promise.all(others.map(async (item) => fits(await env.PROFILES.get(`profile:${item.id}`, "json"))));
-    others = others.filter((_, i) => matches[i]);
-  }
+  const loaded = await Promise.all(others.map(async (item) => [item, await env.PROFILES.get(`profile:${item.id}`, "json")]));
+  const allowed = loaded.filter(([, profile]) => sameAgeGroup(me, profile));
+  const similar = mode === "match" ? allowed.filter(([, profile]) => isCompatible(me, profile)) : [];
+  others = (similar.length ? similar : allowed).map(([item]) => item);
   const all = others.map((item) => item.id);
   let pool = all.filter((id) => !seen.includes(id));
   if (!pool.length && all.length) { seen = []; pool = all; } // коло завершено, починаємо заново
@@ -1075,13 +1119,13 @@ async function showRandomProfile(env, chatId, userId, source = null, mode = null
     [targetId] = pool.splice(Math.floor(Math.random() * pool.length), 1);
     target = await env.PROFILES.get(`profile:${targetId}`, "json");
     if (mode === "city" && !sameArea(myGeo, geoOf(target))) target = null;
-    if (target && !fits(target)) target = null;
+    if (target && !sameAgeGroup(me, target)) target = null;
   }
   if (!target) {
     const back = [{ text: "Назад", callback_data: "welcome_back" }];
     await deliverText(env, chatId, source,
-      mode === "match" ? "Поки що немає людей зі схожими характером, інтересами та віком. Спробуй пізніше." : mode === "city" ? `Поки що немає інших анкет недалеко від тебе (${me.location}). Спробуй пізніше.` : "Поки що немає інших профілів. Спробуй пізніше.",
-      { reply_markup: { inline_keyboard: mode !== "all" ? [[{ text: "Випадково", callback_data: "search_random" }], back] : [back] } });
+      mode === "city" ? `Поки що недалеко від тебе (${me.location}) немає інших користувачів. Спробуй пізніше.` : "Поки що немає інших користувачів. Спробуй пізніше.",
+      { reply_markup: { inline_keyboard: mode === "city" ? [[{ text: "Випадково", callback_data: "search_random" }], back] : [back] } });
     return;
   }
   seen.push(targetId);
@@ -1100,6 +1144,10 @@ async function sendChatInvite(env, chatId, userId, targetId) {
   const me = await getProfile(env, userId);
   if (!me) return;
   if (String(targetId) === String(userId)) return;
+  if (!(await canMeet(env, userId, targetId))) {
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "Ця анкета недоступна." });
+    return;
+  }
   if (await env.PROFILES.get(`chat:${targetId}`)) {
     await telegram(env, "sendMessage", { chat_id: chatId, text: "Ця людина зараз спілкується з кимось іншим. Спробуй іншу." });
     return;
@@ -1168,6 +1216,21 @@ async function handleRandomCallback(env, data, chatId, userId, source) {
     await showRandomProfile(env, chatId, userId, source, mode);
     return true;
   }
+  if (data.startsWith("rnd_report:") || data.startsWith("rep_no:")) {
+    const targetId = data.split(":")[1];
+    const keyboard = data.startsWith("rnd_report:") ? reportKeyboard(targetId) : randomKeyboard(targetId);
+    await tryEdit(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: source?.message_id, reply_markup: keyboard });
+    return true;
+  }
+  if (data.startsWith("rep:")) {
+    const [, index, targetId] = data.split(":");
+    const reason = REPORT_REASONS[Number(index)];
+    if (!reason || targetId === String(userId) || !(await getProfile(env, targetId))) return true;
+    await saveReport(env, userId, targetId, reason);
+    await telegram(env, "sendMessage", { chat_id: chatId, text: "Дякую, скаргу прийнято. Цю анкету ти більше не побачиш." });
+    await showRandomProfile(env, chatId, userId, source);
+    return true;
+  }
   if (data === "rnd_back") {
     const seen = (await env.PROFILES.get(`rnd_seen:${userId}`, "json")) || [];
     const current = await env.PROFILES.get(`rnd_view:${userId}`);
@@ -1175,7 +1238,7 @@ async function handleRandomCallback(env, data, chatId, userId, source) {
     const prevId = idx > 0 ? seen[idx - 1] : null;
     if (!prevId) { await sendWelcome(env, chatId, userId, source); return true; }
     const prev = await env.PROFILES.get(`profile:${prevId}`, "json");
-    if (!prev) { await sendWelcome(env, chatId, userId, source); return true; }
+    if (!prev || !(await canMeet(env, userId, prevId))) { await sendWelcome(env, chatId, userId, source); return true; }
     await env.PROFILES.put(`rnd_seen:${userId}`, JSON.stringify(seen.slice(0, idx)));
     await env.PROFILES.put(`rnd_view:${userId}`, prevId);
     const keyboard = randomKeyboard(prevId);
@@ -1202,6 +1265,10 @@ async function handleRandomCallback(env, data, chatId, userId, source) {
     if (data.startsWith("inv_no:")) {
       await deliverText(env, chatId, source, "Ти відхилив(ла) запрошення.");
       try { await telegram(env, "sendMessage", { chat_id: Number(fromId), text: "На жаль, людина не готова зараз спілкуватися. Спробуй когось іншого." }); } catch {}
+      return true;
+    }
+    if (!(await canMeet(env, userId, fromId))) {
+      await deliverText(env, chatId, source, "Це запрошення вже неактуальне.");
       return true;
     }
     if ((await env.PROFILES.get(`chat:${userId}`)) || (await env.PROFILES.get(`chat:${fromId}`))) {
@@ -1517,6 +1584,11 @@ export default {
         unfinished.step = "looking_for";
         await env.PROFILES.put(`state:${userId}`, JSON.stringify(unfinished));
         if (!text.startsWith("/")) { await sendQuestion(env, chatId, "looking_for"); return new Response("ok"); }
+      }
+
+      if (/^\/myid(?:@\w+)?(?:\s|$)/i.test(text)) {
+        await telegram(env, "sendMessage", { chat_id: chatId, text: `Твій ID: ${userId}` });
+        return new Response("ok");
       }
 
       if (/^\/start(?:@\w+)?(?:\s|$)/i.test(text)) {
