@@ -1,3 +1,5 @@
+import { REGIONS, RAIONS, HROMADAS, SETTLEMENTS } from "./katottg.js";
+
 const START_TEXT = "Створення профілю\nЯк тебе називати?";
 
 // /start: text only, one button that opens the main menu.
@@ -33,7 +35,7 @@ function welcomeKeyboard(hasProfile) {
   if (hasProfile) rows.push([{ text: "Мій профіль", callback_data: "show_profile" }]);
   else rows.push([{ text: "Зареєструватися", callback_data: "welcome_register" }]);
   rows.push([{ text: "За інтересами", callback_data: "search_interests" }]);
-  rows.push([{ text: "У моєму місті", callback_data: "search_city" }]);
+  rows.push([{ text: "Поруч зі мною", callback_data: "search_city" }]);
   rows.push([{ text: "Випадково", callback_data: "search_random" }]);
   rows.push([{ text: "Назад", callback_data: "start_menu" }]);
   return { inline_keyboard: rows };
@@ -481,7 +483,7 @@ async function persistProfile(env, userId, profile) {
   // Firestore failure can never silently break editing in Telegram.
   delete profile.survey;
   delete profile.category;
-  await env.PROFILES.put(`profile:${userId}`, JSON.stringify(profile), { metadata: { place: placeKey(profile) } });
+  await env.PROFILES.put(`profile:${userId}`, JSON.stringify(profile), { metadata: { geo: geoOf(profile) || 0 } });
   try {
     await saveProfileToFirebase(env, profile);
   } catch (error) {
@@ -492,34 +494,6 @@ async function persistProfile(env, userId, profile) {
 
 // --- Location: country first, then any settlement ---------------------
 const COUNTRIES = ["Україна", "Польща", "Німеччина", "Чехія", "Словаччина", "Італія", "Іспанія", "Франція", "Велика Британія", "Нідерланди", "Литва", "Румунія", "Молдова", "Канада", "США"];
-// Oblast, its centre, then its districts (raions). Source: uk.wikipedia "Райони України".
-const UA_REGIONS = [
-  ["Вінницька", "Вінниця", "Вінницький", "Гайсинський", "Жмеринський", "Могилів-Подільський", "Тульчинський", "Хмільницький"],
-  ["Волинська", "Луцьк", "Володимирський", "Камінь-Каширський", "Ковельський", "Луцький"],
-  ["Дніпропетровська", "Дніпро", "Дніпровський", "Кам'янський", "Криворізький", "Нікопольський", "Павлоградський", "Самарівський", "Синельниківський"],
-  ["Донецька", "Донецьк", "Бахмутський", "Волноваський", "Горлівський", "Донецький", "Кальміуський", "Краматорський", "Маріупольський", "Покровський"],
-  ["Житомирська", "Житомир", "Бердичівський", "Житомирський", "Звягельський", "Коростенський"],
-  ["Закарпатська", "Ужгород", "Берегівський", "Мукачівський", "Рахівський", "Тячівський", "Ужгородський", "Хустський"],
-  ["Запорізька", "Запоріжжя", "Бердянський", "Василівський", "Запорізький", "Мелітопольський", "Пологівський"],
-  ["Івано-Франківська", "Івано-Франківськ", "Верховинський", "Івано-Франківський", "Калуський", "Коломийський", "Косівський", "Надвірнянський"],
-  ["Київська", "Біла Церква", "Білоцерківський", "Бориспільський", "Броварський", "Бучанський", "Вишгородський", "Обухівський", "Фастівський"],
-  ["Кіровоградська", "Кропивницький", "Голованівський", "Кропивницький", "Новоукраїнський", "Олександрійський"],
-  ["Луганська", "Луганськ", "Алчевський", "Довжанський", "Луганський", "Ровеньківський", "Сватівський", "Сіверськодонецький", "Старобільський", "Щастинський"],
-  ["Львівська", "Львів", "Дрогобицький", "Золочівський", "Львівський", "Самбірський", "Стрийський", "Шептицький", "Яворівський"],
-  ["Миколаївська", "Миколаїв", "Баштанський", "Вознесенський", "Миколаївський", "Первомайський"],
-  ["Одеська", "Одеса", "Березівський", "Білгород-Дністровський", "Болградський", "Ізмаїльський", "Одеський", "Подільський", "Роздільнянський"],
-  ["Полтавська", "Полтава", "Кременчуцький", "Лубенський", "Миргородський", "Полтавський"],
-  ["Рівненська", "Рівне", "Вараський", "Дубенський", "Рівненський", "Сарненський"],
-  ["Сумська", "Суми", "Конотопський", "Охтирський", "Роменський", "Сумський", "Шосткинський"],
-  ["Тернопільська", "Тернопіль", "Кременецький", "Тернопільський", "Чортківський"],
-  ["Харківська", "Харків", "Берестинський", "Богодухівський", "Ізюмський", "Куп'янський", "Лозівський", "Харківський", "Чугуївський"],
-  ["Херсонська", "Херсон", "Бериславський", "Генічеський", "Каховський", "Скадовський", "Херсонський"],
-  ["Хмельницька", "Хмельницький", "Кам'янець-Подільський", "Хмельницький", "Шепетівський"],
-  ["Черкаська", "Черкаси", "Звенигородський", "Золотоніський", "Уманський", "Черкаський"],
-  ["Чернівецька", "Чернівці", "Вижницький", "Дністровський", "Чернівецький"],
-  ["Чернігівська", "Чернігів", "Корюківський", "Ніжинський", "Новгород-Сіверський", "Прилуцький", "Чернігівський"],
-  ["АР Крим", "Сімферополь", "Бахчисарайський", "Білогірський", "Джанкойський", "Євпаторійський", "Керченський", "Курманський", "Перекопський", "Сімферопольський", "Феодосійський", "Ялтинський"],
-].map(([name, center, ...districts]) => ({ name, title: name === "АР Крим" ? name : `${name} обл.`, center, districts }));
 const LOWER_PARTS = ["на", "над", "під", "у", "де", "am", "an", "der", "de", "upon"];
 
 // "с. велика   білина" -> "Велика Білина"; null if it is not a place name.
@@ -540,21 +514,108 @@ function cleanPlaceName(value) {
   }).join("");
 }
 
-// Same country and settlement -> same key, whatever the case or hyphens.
-function placeKey(profile) {
-  if (!profile?.country || !profile?.city) return "";
-  const norm = (value) => value.toLowerCase().replace(/[-.\s]+/g, " ").trim();
-  return [profile.country, profile.region, profile.district, profile.city].filter(Boolean).map(norm).join("|");
+// --- Ukrainian geography (KATOTTG) -------------------------------------
+const UKRAINE = COUNTRIES[0];
+const LEVELS = ["district", "region", "settlement"];
+const TYPE_PREFIX = { M: "м.", C: "с.", X: "с-ще" };
+const TYPE_CODE = { M: "city", C: "village", X: "selyshche" };
+// Shortcut to the oblast centre; index matches REGIONS.
+const CENTERS = ["Сімферополь", "Вінниця", "Луцьк", "Дніпро", "Донецьк", "Житомир", "Ужгород", "Запоріжжя", "Івано-Франківськ", "Біла Церква", "Кропивницький", "Луганськ", "Львів", "Миколаїв", "Одеса", "Полтава", "Рівне", "Суми", "Тернопіль", "Харків", "Херсон", "Хмельницький", "Черкаси", "Чернівці", "Чернігів"];
+
+const isCityRegion = (index) => REGIONS[index][2] === "K";
+const regionTitle = (index) => isCityRegion(index) ? `м. ${REGIONS[index][1]}` : index === 0 ? REGIONS[index][1] : `${REGIONS[index][1]} обл.`;
+const regionIndex = (id) => REGIONS.findIndex((item) => item[0] === id);
+const raionIndex = (id) => RAIONS.findIndex((item) => item[0] === id);
+const geoNorm = (value) => String(value || "").replace(/[’`ʼ]/g, "'").toLowerCase().replace(/[-.\s]+/g, " ").trim();
+
+function parseSettlement(line, region) {
+  const [id, name, type, raion, hromada] = line.split("|");
+  return { id, name, type, region, raion: raion === "" ? -1 : Number(raion), hromada: hromada === "" ? "" : HROMADAS[Number(hromada)] };
 }
 
-// Ukraine: oblast -> city, or oblast -> district -> village. Other countries: just the name.
+// Only one oblast's list is scanned, which keeps the Worker fast.
+function findById(id) {
+  if (!/^\d{17}$/.test(id || "")) return null;
+  const region = REGIONS.findIndex((item) => item[0].slice(0, 2) === id.slice(0, 2));
+  const block = SETTLEMENTS[region] || "";
+  const start = block.indexOf(`\n${id}|`);
+  return start < 0 ? null : parseSettlement(block.slice(start + 1, block.indexOf("\n", start + 1)), region);
+}
+
+// Exact name; if there is none, names that start with the typed text.
+function findByName(region, name) {
+  const wanted = geoNorm(name);
+  const all = (SETTLEMENTS[region] || "").split("\n").filter(Boolean);
+  const names = all.map((line) => geoNorm(line.split("|")[1]));
+  let found = all.filter((_, i) => names[i] === wanted);
+  if (!found.length && wanted.length >= 3) found = all.filter((_, i) => names[i].startsWith(wanted));
+  const rank = { M: 0, X: 1, C: 2 };
+  return found.map((line) => parseSettlement(line, region)).sort((a, b) => rank[a.type] - rank[b.type] || a.name.localeCompare(b.name, "uk"));
+}
+
+// Geographic IDs of a profile. Profiles saved before IDs existed are matched
+// by their names, and only when that match is unambiguous.
+function geoOf(profile) {
+  if (!profile?.country) return null;
+  if (profile.country !== UKRAINE) return profile.city ? { key: geoNorm(`${profile.country}|${profile.city}`) } : null;
+  if (profile.loc_level) return { level: profile.loc_level, r: profile.region_id || "", d: profile.district_id || "", s: profile.settlement_id || "" };
+  if (!profile.city) return null;
+  let region = REGIONS.findIndex((item) => item[1] === (profile.region || profile.city));
+  if (!profile.region && region < 0) {
+    // a plain text search over the blocks: much cheaper than parsing them all
+    const hits = REGIONS.map((_, i) => i).filter((i) => (SETTLEMENTS[i] || "").includes(`|${profile.city}|M|`));
+    if (hits.length !== 1) return null;
+    region = hits[0];
+  }
+  if (region < 0) return null;
+  let found = findByName(region, profile.city).filter((item) => geoNorm(item.name) === geoNorm(profile.city));
+  if (profile.district) found = found.filter((item) => RAIONS[item.raion]?.[2] === profile.district);
+  if (profile.settlement_type === "city") found = found.filter((item) => item.type === "M");
+  const one = found.length === 1 ? found[0] : null;
+  const raion = one ? RAIONS[one.raion] : RAIONS.find((item) => item[1] === region && item[2] === profile.district);
+  return { level: "settlement", r: REGIONS[region][0], d: raion?.[0] || "", s: one?.id || "" };
+}
+
+// The searcher's own level decides how wide the search is.
+function sameArea(mine, theirs) {
+  if (!mine || !theirs) return false;
+  if (mine.key) return mine.key === theirs.key;
+  const field = { district: "d", region: "r", settlement: "s" }[mine.level];
+  return !!mine[field] && mine[field] === theirs[field];
+}
+
+// Ukraine: level -> oblast -> raion or settlement name. Other countries: just the name.
 function locationStage(state) {
   if (!state.locCountry) return "country";
-  if (state.locCountry !== COUNTRIES[0]) return "name";
-  if (!UA_REGIONS[state.locRegion]) return "region";
-  if (!state.locType) return "type";
-  if (state.locType === "village" && !state.locDistrict) return "district";
-  return "name";
+  if (state.locCountry !== UKRAINE) return "name";
+  if (!LEVELS.includes(state.locLevel)) return "level";
+  if (regionIndex(state.locRegion) < 0) return "region";
+  return state.locLevel === "district" ? "district" : "name";
+}
+
+function settlementButton(item, showRaion = true) {
+  const raion = showRaion && RAIONS[item.raion] ? `, ${RAIONS[item.raion][2]} р-н` : "";
+  const hromada = item.twin && item.hromada ? `, ${item.hromada} гр.` : "";
+  // a few villages share name, raion and hromada: only the code tells them apart
+  const code = item.same ? ` (код …${item.id.slice(-5)})` : "";
+  return [{ text: `${TYPE_PREFIX[item.type]} ${item.name}${raion}${hromada}${code}`, callback_data: `loc_s:${item.id}` }];
+}
+
+// Buttons for the settlements found by the typed name; many matches are narrowed by raion first.
+function matchButtons(region, query, raion) {
+  let found = findByName(region, query);
+  const seen = new Map();
+  for (const item of found) seen.set(`${item.name}|${item.raion}`, (seen.get(`${item.name}|${item.raion}`) || 0) + 1);
+  for (const item of found) item.twin = seen.get(`${item.name}|${item.raion}`) > 1;
+  const label = (item) => `${item.type}|${item.name}|${item.raion}|${item.hromada}`;
+  for (const item of found) item.same = found.filter((other) => label(other) === label(item)).length > 1;
+  if (raion !== undefined) found = found.filter((item) => item.raion === raion);
+  if (found.length > 8 && raion === undefined) {
+    const raions = [...new Set(found.map((item) => item.raion))].filter((i) => i >= 0);
+    if (raions.length > 1) return { ask: "Знайшлося кілька таких. Обери район.", buttons: raions.map((i) => [{ text: `${RAIONS[i][2]} р-н`, callback_data: `loc_f:${i}` }]) };
+  }
+  const ask = found.length > 30 ? "Збігів забагато, напиши назву повністю." : "Обери свій населений пункт.";
+  return { ask, buttons: found.slice(0, 30).map((item) => settlementButton(item)) };
 }
 
 function locationPrompt(state) {
@@ -562,36 +623,44 @@ function locationPrompt(state) {
   const extra = state.step === "edit"
     ? [[{ text: "Очистити", callback_data: "edit_clear" }, { text: "Скасувати", callback_data: "edit_cancel" }]]
     : [[{ text: "Пропустити", callback_data: "skip:location" }]];
-  const grid = (items, prefix) => {
+  const grid = (entries, prefix) => {
     const rows = [];
-    for (let i = 0; i < items.length; i += 2) rows.push(items.slice(i, i + 2).map((text, j) => ({ text, callback_data: `${prefix}:${i + j}` })));
+    for (let i = 0; i < entries.length; i += 2) rows.push(entries.slice(i, i + 2).map(([value, text]) => ({ text, callback_data: `${prefix}:${value}` })));
     return rows;
   };
   const stage = locationStage(state);
   if (stage === "country") {
     return {
       text: `Звідки ти? Спочатку обери країну.\nЯкщо її немає в списку, напиши назву повідомленням.${current}`,
-      keyboard: [...grid(COUNTRIES, "loc_c"), ...extra],
+      keyboard: [...grid(COUNTRIES.map((name, i) => [i, name]), "loc_c"), ...extra],
     };
   }
-  const region = state.locCountry === COUNTRIES[0] ? UA_REGIONS[state.locRegion] : null;
-  const chosen = [state.locCountry, region?.title, state.locDistrict && `${state.locDistrict} р-н`].filter(Boolean).join(", ");
+  const region = state.locCountry === UKRAINE ? regionIndex(state.locRegion) : -1;
+  const chosen = [state.locCountry, region >= 0 && regionTitle(region)].filter(Boolean).join(", ");
   let ask = "Напиши назву свого міста, селища чи села.";
   let buttons = [];
-  if (stage === "region") {
+  if (stage === "level") {
+    ask = "За чим шукати людей поруч із тобою?";
+    buttons = [
+      [{ text: "Район", callback_data: "loc_l:district" }],
+      [{ text: "Область", callback_data: "loc_l:region" }],
+      [{ text: "Населений пункт (місто, селище, село)", callback_data: "loc_l:settlement" }],
+    ];
+  } else if (stage === "region") {
     ask = "Обери область.";
-    buttons = [[{ text: "Місто Київ", callback_data: "loc_kyiv" }], ...grid(UA_REGIONS.map((item) => item.name), "loc_o")];
-  } else if (stage === "type") {
-    ask = "Де ти живеш?";
-    buttons = [[{ text: "Я живу в місті", callback_data: "loc_t:city" }], [{ text: "Я живу в селі чи селищі", callback_data: "loc_t:village" }]];
+    // Kyiv and Sevastopol are not part of any oblast and have no raions.
+    const all = REGIONS.map((item, i) => [i, isCityRegion(i) ? `м. ${item[1]}` : i === 0 ? "АР Крим" : item[1]]);
+    const cities = all.filter(([i]) => isCityRegion(i) && state.locLevel !== "district");
+    buttons = [...grid(cities, "loc_o"), ...grid(all.filter(([i]) => !isCityRegion(i)), "loc_o")];
   } else if (stage === "district") {
     ask = "Обери район.";
-    buttons = grid(region.districts, "loc_r");
-  } else if (region && state.locType === "city") {
-    ask = "Напиши назву свого міста.";
-    buttons = [[{ text: region.center, callback_data: "loc_center" }]];
-  } else if (region) {
-    ask = "Напиши назву свого села чи селища.";
+    buttons = grid(RAIONS.map((item, i) => [i, item[2], item[1]]).filter((item) => item[2] === region), "loc_r");
+  } else if (region >= 0 && state.locQuery) {
+    ({ ask, buttons } = matchButtons(region, state.locQuery, state.locRaion));
+    ask += "\nАбо напиши назву ще раз.";
+  } else if (region >= 0 && CENTERS[region]) {
+    const center = findByName(region, CENTERS[region]).find((item) => item.type === "M" && item.name === CENTERS[region]);
+    if (center) buttons = [settlementButton(center, false)];
   }
   return {
     text: `${chosen}\n\n${ask}${current}`,
@@ -601,9 +670,10 @@ function locationPrompt(state) {
 
 // One step back.
 function locationBack(state) {
-  if (state.locDistrict) delete state.locDistrict;
-  else if (state.locType) delete state.locType;
+  if (state.locRaion !== undefined) delete state.locRaion;
+  else if (state.locQuery) delete state.locQuery;
   else if (state.locRegion !== undefined) delete state.locRegion;
+  else if (state.locLevel) delete state.locLevel;
   else delete state.locCountry;
 }
 
@@ -614,21 +684,41 @@ async function sendLocationPrompt(env, chatId, userId, state, source = null, not
   await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
 }
 
-async function saveLocation(env, chatId, userId, state, city, source = null) {
+const GEO_FIELDS = ["country", "loc_level", "region_id", "district_id", "settlement_id", "region", "district", "settlement_type", "city"];
+
+// place = { region, raion } as indexes, or a settlement, or { city } abroad.
+// Parents (raion, oblast) are filled in from the chosen item.
+async function saveLocation(env, chatId, userId, state, place, source = null) {
   const { profile } = state;
-  const region = state.locCountry === COUNTRIES[0] ? UA_REGIONS[state.locRegion] : null;
-  profile.country = state.locCountry;
-  profile.city = city;
-  delete profile.region;
-  delete profile.district;
-  delete profile.settlement_type;
-  if (region) {
-    profile.region = region.name;
-    profile.settlement_type = state.locType;
-    if (state.locType === "village") profile.district = state.locDistrict;
+  const country = state.locCountry;
+  const level = state.locLevel;
+  for (const key of GEO_FIELDS) delete profile[key];
+  profile.country = country;
+  const parts = [country];
+  if (country !== UKRAINE) {
+    profile.city = place.city;
+    parts.push(place.city);
+  } else {
+    const raion = RAIONS[place.raion];
+    profile.loc_level = level;
+    profile.region_id = REGIONS[place.region][0];
+    profile.region = REGIONS[place.region][1];
+    // Kyiv and Sevastopol are both the region and the settlement.
+    if (!(level === "settlement" && isCityRegion(place.region))) parts.push(regionTitle(place.region));
+    if (raion) {
+      profile.district_id = raion[0];
+      profile.district = raion[2];
+      parts.push(`${raion[2]} р-н`);
+    }
+    if (level === "settlement") {
+      profile.settlement_id = place.id;
+      profile.settlement_type = TYPE_CODE[place.type];
+      profile.city = place.name;
+      parts.push(`${TYPE_PREFIX[place.type]} ${place.name}`);
+    }
   }
-  for (const key of ["locCountry", "locRegion", "locType", "locDistrict"]) delete state[key];
-  const location = [profile.country, region?.title, profile.district && `${profile.district} р-н`, city].filter(Boolean).join(", ");
+  for (const key of ["locCountry", "locLevel", "locRegion", "locRaion", "locQuery", "locType", "locDistrict"]) delete state[key];
+  const location = parts.join(", ");
   if (state.step === "edit") {
     profile.location = location;
     await persistProfile(env, userId, profile);
@@ -642,7 +732,17 @@ async function handleLocationText(env, chatId, userId, state, text) {
   const name = text.startsWith("/") ? null : cleanPlaceName(text);
   if (!name) return sendLocationPrompt(env, chatId, userId, state, null, "Напиши лише назву, без цифр і ком.\n\n");
   const stage = locationStage(state);
-  if (stage === "name") return saveLocation(env, chatId, userId, state, name);
+  if (stage === "name") {
+    if (state.locCountry !== UKRAINE) return saveLocation(env, chatId, userId, state, { city: name });
+    const region = regionIndex(state.locRegion);
+    delete state.locRaion;
+    if (!findByName(region, name).length) {
+      delete state.locQuery;
+      return sendLocationPrompt(env, chatId, userId, state, null, `Не знайшов «${name}» у цій області. Перевір написання або повернись і обери іншу.\n\n`);
+    }
+    state.locQuery = name;
+    return sendLocationPrompt(env, chatId, userId, state);
+  }
   if (stage !== "country") return sendLocationPrompt(env, chatId, userId, state, null, "Обери кнопкою нижче.\n\n");
   state.locCountry = COUNTRIES.find((country) => country.toLowerCase() === name.toLowerCase()) || name;
   return sendLocationPrompt(env, chatId, userId, state);
@@ -875,7 +975,7 @@ async function saveAndAsk(env, chatId, userId, state, key, value, source = null)
 
 function randomCaption(profile, mode = "all") {
   const base = profileCaption(profile, true).replace(/^[^\n]*\n[━]+\n/, "");
-  const title = titleBlock(mode === "city" ? "У моєму місті" : "Випадковий профіль");
+  const title = titleBlock(mode === "city" ? "Поруч зі мною" : "Випадковий профіль");
   return `${title}\n${base}`;
 }
 
@@ -893,7 +993,7 @@ async function listProfiles(env) {
   let cursor;
   do {
     const page = await env.PROFILES.list({ prefix: "profile:", cursor });
-    for (const key of page.keys) profiles.push({ id: key.name.slice("profile:".length), place: key.metadata?.place || "" });
+    for (const key of page.keys) profiles.push({ id: key.name.slice("profile:".length), geo: key.metadata?.geo });
     cursor = page.list_complete ? undefined : page.cursor;
   } while (cursor);
   return profiles;
@@ -911,17 +1011,22 @@ async function showRandomProfile(env, chatId, userId, source = null, mode = null
   }
   const previousMode = (await env.PROFILES.get(`rnd_mode:${userId}`)) || "all";
   mode = mode || previousMode;
-  const myPlace = placeKey(me);
-  if (mode === "city" && !myPlace) {
-    await deliverText(env, chatId, source, "Щоб шукати у своєму місті, спочатку обери країну та населений пункт.", { reply_markup: { inline_keyboard: [[{ text: "Вказати місто", callback_data: "edit:location" }], [{ text: "Назад", callback_data: "welcome_back" }]] } });
+  const myGeo = mode === "city" ? geoOf(me) : null;
+  if (mode === "city" && !sameArea(myGeo, myGeo)) {
+    await deliverText(env, chatId, source, "Щоб шукати поруч, спочатку заново вкажи, звідки ти.", { reply_markup: { inline_keyboard: [[{ text: "Вказати, звідки я", callback_data: "edit:location" }], [{ text: "Назад", callback_data: "welcome_back" }]] } });
     return;
   }
   await env.PROFILES.put(`rnd_mode:${userId}`, mode);
   // each kind of search has its own history
   let seen = mode !== previousMode ? [] : (await env.PROFILES.get(`rnd_seen:${userId}`, "json")) || [];
-  const all = (await listProfiles(env))
-    .filter((item) => item.id !== String(userId) && (mode !== "city" || item.place === myPlace))
-    .map((item) => item.id);
+  let others = (await listProfiles(env)).filter((item) => item.id !== String(userId));
+  if (mode === "city") {
+    // profiles saved before the geo metadata are read once to get their place
+    const matches = await Promise.all(others.map(async (item) =>
+      sameArea(myGeo, item.geo === undefined ? geoOf(await env.PROFILES.get(`profile:${item.id}`, "json")) : item.geo)));
+    others = others.filter((_, i) => matches[i]);
+  }
+  const all = others.map((item) => item.id);
   let pool = all.filter((id) => !seen.includes(id));
   if (!pool.length && all.length) { seen = []; pool = all; } // коло завершено, починаємо заново
   let target = null;
@@ -929,12 +1034,12 @@ async function showRandomProfile(env, chatId, userId, source = null, mode = null
   while (!target && pool.length) {
     [targetId] = pool.splice(Math.floor(Math.random() * pool.length), 1);
     target = await env.PROFILES.get(`profile:${targetId}`, "json");
-    if (mode === "city" && placeKey(target) !== myPlace) target = null;
+    if (mode === "city" && !sameArea(myGeo, geoOf(target))) target = null;
   }
   if (!target) {
     const back = [{ text: "Назад", callback_data: "welcome_back" }];
     await deliverText(env, chatId, source,
-      mode === "city" ? `Поки що немає інших анкет у твоєму місті (${me.location}). Спробуй пізніше.` : "Поки що немає інших профілів. Спробуй пізніше.",
+      mode === "city" ? `Поки що немає інших анкет поруч (${me.location}). Спробуй пізніше.` : "Поки що немає інших профілів. Спробуй пізніше.",
       { reply_markup: { inline_keyboard: mode === "city" ? [[{ text: "Випадково", callback_data: "search_random" }], back] : [back] } });
     return;
   }
@@ -1211,20 +1316,26 @@ export default {
           if (st?.step !== "location" && !(st?.step === "edit" && st.editField === "location")) return new Response("ok");
           const [action, value] = data.split(":");
           const stage = locationStage(st);
-          const region = UA_REGIONS[st.locRegion];
-          const finish = async (city) => {
-            await saveLocation(env, chatId, userId, st, city, source);
-            return new Response("ok");
-          };
+          const region = regionIndex(st.locRegion);
+          const number = Number(value);
+          let place = null;
           if (action === "loc_back") locationBack(st);
-          else if (action === "loc_c" && stage === "country" && COUNTRIES[Number(value)]) st.locCountry = COUNTRIES[Number(value)];
-          else if (action === "loc_o" && stage === "region" && UA_REGIONS[Number(value)]) st.locRegion = Number(value);
-          else if (action === "loc_t" && stage === "type" && ["city", "village"].includes(value)) st.locType = value;
-          else if (action === "loc_r" && stage === "district" && region.districts[Number(value)]) st.locDistrict = region.districts[Number(value)];
-          else if (action === "loc_center" && stage === "name" && st.locType === "city" && region) return finish(region.center);
-          else if (action === "loc_kyiv" && stage === "region") return finish("Київ");
-          else return new Response("ok");
-          await sendLocationPrompt(env, chatId, userId, st, source);
+          else if (action === "loc_c" && stage === "country" && COUNTRIES[number]) st.locCountry = COUNTRIES[number];
+          else if (action === "loc_l" && stage === "level" && LEVELS.includes(value)) st.locLevel = value;
+          else if (action === "loc_o" && stage === "region" && REGIONS[number] && !(isCityRegion(number) && st.locLevel === "district")) {
+            st.locRegion = REGIONS[number][0];
+            if (st.locLevel === "region") place = { region: number };
+            else if (isCityRegion(number)) place = findByName(number, REGIONS[number][1])[0];
+          }
+          else if (action === "loc_r" && stage === "district" && RAIONS[number]?.[1] === region) place = { region, raion: number };
+          else if (action === "loc_f" && stage === "name" && RAIONS[number]?.[1] === region) st.locRaion = number;
+          else if (action === "loc_s" && stage === "name" && st.locLevel === "settlement") {
+            const found = findById(value);
+            if (found?.region === region) place = found;
+          }
+          // anything else is a button from an older message: show the current step again
+          if (place) await saveLocation(env, chatId, userId, st, place, source);
+          else await sendLocationPrompt(env, chatId, userId, st, source);
           return new Response("ok");
         }
         if (data === "toggle_birthdate") {
@@ -1273,7 +1384,7 @@ export default {
         if (data === "edit_clear") {
           const st = await env.PROFILES.get(`state:${userId}`, "json");
           if (st?.step === "edit") {
-            if (st.editField === "location") { st.profile.location = ""; for (const key of ["country", "region", "district", "settlement_type", "city"]) delete st.profile[key]; }
+            if (st.editField === "location") { st.profile.location = ""; for (const key of GEO_FIELDS) delete st.profile[key]; }
             if (st.editField === "bio") setBio(st.profile, "");
             if (st.editField === "birthdate") st.profile.birthdate = "";
             await persistProfile(env, userId, st.profile);
