@@ -232,6 +232,8 @@ function interestCategory(id) {
   return INTEREST_CATEGORIES.find((category) => category.id === id) || null;
 }
 
+let firebaseTokenCache = { token: "", expiresAt: 0 };
+
 function base64Url(bytes) {
   let binary = "";
   for (const byte of bytes) binary += String.fromCharCode(byte);
