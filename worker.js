@@ -965,27 +965,8 @@ async function sendEditPrompt(env, chatId, field, profile, source = null) {
 
 const LOOKING_TEXT = "<b>Кого шукаєш?</b>\n\nНатисни один варіант.";
 
-// Telegram has no real text alignment (neither HTML nor MarkdownV2 support it),
-// so the step number and the title are centred with leading spaces on a
-// fixed-width line. Message text is otherwise left to the client.
-// Widths measured on a real phone screenshot, in px: the line fits ~900px,
-// an invisible braille blank is ~33px, a regular letter ~26px, a bold one ~29px.
-const LINE_PX = 900;
-const BLANK_PX = 33;
-const glyphPx = (char, bold) => {
-  if (char === " ") return 14;
-  if (/[.,:!?’'ії]/.test(char)) return bold ? 15 : 13;
-  if (/[0-9]/.test(char)) return 27;
-  if (/[ЖШЩЮФМЫ]/.test(char)) return bold ? 40 : 36;
-  return bold ? 29 : 26;
-};
-const centerLine = (text) => {
-  const bold = /<b>/.test(text);
-  const visible = text.replace(/<[^>]+>/g, "");
-  const width = [...visible].reduce((sum, char) => sum + glyphPx(char, bold), 0);
-  const pad = Math.max(0, Math.round((LINE_PX - width) / 2 / BLANK_PX));
-  return "\u2800".repeat(pad) + text;
-};
+// Step number and title are left-aligned (Telegram cannot centre text reliably).
+const centerLine = (text) => text;
 const stepTitle = (number, title) => `${REGISTER_INTRO}\n\n${centerLine(`Крок ${number} з 9`)}\n${centerLine(`<b>${title}</b>`)}\n\n`;
 
 const REGISTER_INTRO = [
