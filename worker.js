@@ -668,7 +668,7 @@ function locationPrompt(state) {
   };
   const stage = locationStage(state);
   if (stage === "country") {
-    return { text: `${head}Натисни на свою країну.`, keyboard: [...grid(COUNTRIES.map((name, i) => [i, name]), "loc_c"), ...extra] };
+    return { text: `${head}Обери країну та своє місце проживання. Так буде легше знаходити людей поблизу.\n\nНатисни на свою країну.`, keyboard: [...grid(COUNTRIES.map((name, i) => [i, name]), "loc_c"), ...extra] };
   }
   const region = state.locType === "village" ? regionIndex(state.locRegion) : -1;
   const chosen = [state.locCountry, region >= 0 && regionTitle(region), state.locRaion !== undefined && `${RAIONS[state.locRaion][2]} р-н`].filter(Boolean).map(escapeHtml).join(", ");
@@ -965,19 +965,37 @@ async function sendEditPrompt(env, chatId, field, profile, source = null) {
 
 const LOOKING_TEXT = "<b>Кого шукаєш?</b>\n\nНатисни один варіант.";
 
-const stepTitle = (number, title) => `Крок ${number} із 9\n<b>${title}</b>\n\n`;
+// Telegram has no real text alignment (neither HTML nor MarkdownV2 support it),
+// so the step number and the title are centred with leading spaces on a
+// fixed-width line. Message text is otherwise left to the client.
+const CENTER_WIDTH = 34;
+const centerLine = (text) => {
+  const visible = text.replace(/<[^>]+>/g, "");
+  const pad = Math.max(0, Math.floor((CENTER_WIDTH - [...visible].length) / 2));
+  return "\u2800".repeat(pad) + text;
+};
+const stepTitle = (number, title) => `${centerLine(`Крок ${number} з 9`)}\n${centerLine(`<b>${title}</b>`)}\n\n`;
+
+const REGISTER_INTRO = [
+  "<b>Привіт! Це Свайчик</b> — місце, де можна знайти нових друзів та цікавих співрозмовників.",
+  "",
+  "Створи власний профіль, щоб інші могли дізнатися про тебе, а Свайчик міг знаходити людей зі схожими інтересами, характером та поглядами.",
+  "",
+  "Твій профіль створюється окремо всередині бота та не використовує твій особистий акаунт Telegram.",
+  "",
+  "Готовий познайомитися? Тоді почнімо!",
+].join("\n");
 
 function question(step) {
-  if (step === "name") return stepTitle(1, "Як тебе підписувати в анкеті?") + "Напиши ім’я чи псевдонім, можна не справжнє.";
-  if (step === "birthdate") return stepTitle(2, "Коли твій день народження?") + "Напиши дату так: <b>15.06.2002</b>\n\nАбо натисни «Пропустити», тоді я запитаю лише вік.";
-  if (step === "age") return stepTitle(2, "Скільки тобі років?") + "Напиши число, наприклад <b>24</b>.";
-  if (step === "gender") return stepTitle(3, "Твоя стать?") + "Натисни кнопку нижче.";
+  if (step === "name") return REGISTER_INTRO + "\n\n" + stepTitle(1, "Як тебе називати?") + "Напиши своє справжнє ім’я або псевдонім. Обирай сам, як хочеш представитися іншим.";
+  if (step === "birthdate") return stepTitle(2, "Коли ти народився?") + "Вкажи дату народження у форматі ДД.ММ.РРРР.\nНаприклад: <b>00.00.2000</b>\nТвій вік визначиться автоматично.";
+  if (step === "gender") return stepTitle(3, "Твоя стать?") + "Обери варіант, який тобі підходить.";
   if (step === "location") return locationPrompt({ profile: {} }).text;
-  if (step === "looking_for") return stepTitle(5, "Кого шукаєш?") + "Натисни один варіант або «Пропустити».";
-  if (step === "character") return stepTitle(6, "Який у тебе характер?") + `Обери до <b>${CHARACTER_LIMIT}</b> рис. Натисни ще раз, щоб прибрати.\n\nКоли закінчиш, натисни «Готово».`;
-  if (step === "interests") return stepTitle(7, "Що тобі цікаво?") + "Відкрий категорію й познач своє.\n\nКоли закінчиш, натисни «Готово».";
-  if (step === "photo") return stepTitle(8, "Додай фото") + "Надішли одне фото в цей чат або натисни «Без фото».";
-  if (step === "bio") return stepTitle(9, "Розкажи про себе") + "Напиши кілька речень: чим займаєшся, що любиш.\n\nАбо натисни «Пропустити».";
+  if (step === "looking_for") return stepTitle(5, "Кого хочеш знайти?") + "Обери, з ким хотів би познайомитися.";
+  if (step === "character") return stepTitle(6, "Який у тебе характер?") + `Обери до <b>${CHARACTER_LIMIT}</b> рис, які найкраще тебе описують. Не поспішай, обирай те, що справді тобі підходить.\nКоли закінчиш, натисни «Готово».`;
+  if (step === "interests") return stepTitle(7, "Чим цікавишся?") + "Обери те, що тобі подобається. Можливо, саме спільні захоплення допоможуть знайти близьку за духом людину.\nКоли закінчиш, натисни «Готово».";
+  if (step === "bio") return stepTitle(8, "Розкажи трохи про себе") + "Що варто знати про тебе? Чим займаєшся, що любиш і як проводиш вільний час?\nМожеш написати кілька речень або пропустити цей крок.";
+  if (step === "photo") return stepTitle(9, "Твоє фото") + "Додай фотографію до профілю, щоб інші могли краще тебе впізнати.\nНадішли фото або натисни «Без фото».";
   return "";
 }
 
@@ -998,7 +1016,7 @@ async function sendQuestion(env, chatId, step, source = null) {
     reply_markup = interestCategoriesKeyboard(profile);
   } else if (step === "location") {
     reply_markup = { inline_keyboard: locationPrompt({ profile: {} }).keyboard };
-  } else if (["photo", "birthdate", "bio"].includes(step)) {
+  } else if (["photo", "bio"].includes(step)) {
     reply_markup = { inline_keyboard: [[{ text: step === "photo" ? "Без фото" : "Пропустити", callback_data: `skip:${step}` }]] };
   }
   return deliverText(env, chatId, source, text, { parse_mode: "HTML", reply_markup });
@@ -1006,11 +1024,11 @@ async function sendQuestion(env, chatId, step, source = null) {
 
 // Steps after gender, in profile order. Answered ones are skipped, so a
 // registration started under the old order neither repeats nor loses a step.
-const LATER_STEPS = ["location", "looking_for", "character", "interests", "photo", "bio"];
+const LATER_STEPS = ["location", "looking_for", "character", "interests", "bio", "photo"];
 
 async function saveAndAsk(env, chatId, userId, state, key, value, source = null) {
   state.profile[key] = value;
-  let nextStep = { name: "birthdate", birthdate: value ? "gender" : "age", age: "gender" }[key];
+  let nextStep = { name: "birthdate", birthdate: "gender", age: "gender" }[key];
   if (!nextStep) {
     const p = state.profile;
     const answered = {
@@ -1026,7 +1044,13 @@ async function saveAndAsk(env, chatId, userId, state, key, value, source = null)
   }
   state.step = nextStep;
   await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
-  const sent = await sendQuestion(env, chatId, nextStep, source || sourceFromState(state));
+  // every step is its own message: close the previous prompt (drop its
+  // buttons) and send the next question as a new message
+  const previous = source || sourceFromState(state);
+  if (previous?.message_id) {
+    try { await telegram(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: previous.message_id, reply_markup: { inline_keyboard: [] } }); } catch {}
+  }
+  const sent = await sendQuestion(env, chatId, nextStep, null);
   if (sent?.message_id) {
     state.promptMessageId = sent.message_id;
     state.promptHasPhoto = false;
@@ -1610,7 +1634,6 @@ export default {
           if (["Хлопець", "Дівчина"].includes(gender)) await saveAndAsk(env, chatId, userId, state, "gender", gender, source);
         } else if (data.startsWith("skip:") && state.step === data.slice("skip:".length)) {
           const skipped = data.slice("skip:".length);
-          if (skipped === "birthdate") await saveAndAsk(env, chatId, userId, state, "birthdate", "", source);
           if (skipped === "location") await saveAndAsk(env, chatId, userId, state, "location", "", source);
           if (skipped === "looking_for") await saveAndAsk(env, chatId, userId, state, "looking_for", [], source);
           if (skipped === "bio") { state.profile.description = ""; await saveAndAsk(env, chatId, userId, state, "bio", "", source); }
@@ -1753,7 +1776,7 @@ await deleteMessageQuiet(env, chatId, message.message_id);
       } else if (state.step === "birthdate") {
         const parsed = parseBirthdate(text);
         if (!parsed) {
-          await deliverText(env, chatId, sourceFromState(state), "Неправильний формат дати. Введи дату як ДД.ММ.РРРР, наприклад 15.06.2002, або натисни «Пропустити».", { reply_markup: { inline_keyboard: [[{ text: "Пропустити", callback_data: "skip:birthdate" }]] } });
+          await deliverText(env, chatId, sourceFromState(state), "Неправильний формат дати. Введи дату як ДД.ММ.РРРР, наприклад 15.06.2002.");
           return new Response("ok");
         }
         state.profile.age = calcAge(parsed);
