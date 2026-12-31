@@ -974,7 +974,7 @@ const centerLine = (text) => {
   const pad = Math.max(0, Math.floor((CENTER_WIDTH - [...visible].length) / 2));
   return "\u2800".repeat(pad) + text;
 };
-const stepTitle = (number, title) => `${centerLine(`Крок ${number} з 9`)}\n${centerLine(`<b>${title}</b>`)}\n\n`;
+const stepTitle = (number, title) => `${REGISTER_INTRO}\n\n${centerLine(`Крок ${number} з 9`)}\n${centerLine(`<b>${title}</b>`)}\n\n`;
 
 const REGISTER_INTRO = [
   "<b>Привіт! Це Свайчик</b> — місце, де можна знайти нових друзів та цікавих співрозмовників.",
@@ -987,7 +987,7 @@ const REGISTER_INTRO = [
 ].join("\n");
 
 function question(step) {
-  if (step === "name") return REGISTER_INTRO + "\n\n" + stepTitle(1, "Як тебе називати?") + "Напиши своє справжнє ім’я або псевдонім. Обирай сам, як хочеш представитися іншим.";
+  if (step === "name") return stepTitle(1, "Як тебе називати?") + "Напиши своє справжнє ім’я або псевдонім. Обирай сам, як хочеш представитися іншим.";
   if (step === "birthdate") return stepTitle(2, "Коли ти народився?") + "Вкажи дату народження у форматі ДД.ММ.РРРР.\nНаприклад: <b>00.00.2000</b>\nТвій вік визначиться автоматично.";
   if (step === "gender") return stepTitle(3, "Твоя стать?") + "Обери варіант, який тобі підходить.";
   if (step === "location") return locationPrompt({ profile: {} }).text;
