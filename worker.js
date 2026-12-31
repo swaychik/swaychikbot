@@ -84,10 +84,13 @@ const BOT_VERSION = "menu-v12-no-survey"; // bump to force migration; also shown
 // keeps the last registered list per bot, and a stale KV flag must
 // never leave an outdated list (with /menu) in the client.
 async function registerBotCommands(env) {
+  // No "Меню" button next to the input field: the command list is empty
+  // (commands still work when typed) and the chat menu button is default.
   try {
-    await telegram(env, "setMyCommands", { commands: BOT_COMMANDS });
+    await telegram(env, "deleteMyCommands", {});
+    await telegram(env, "setChatMenuButton", { menu_button: { type: "default" } });
   } catch (error) {
-    console.error("setMyCommands failed:", error);
+    console.error("removing the menu failed:", error);
   }
 }
 
