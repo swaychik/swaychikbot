@@ -1,6 +1,5 @@
 import { REGIONS, RAIONS, HROMADAS, SETTLEMENTS } from "./katottg.js";
 
-const START_TEXT = "Створення профілю\nЯк тебе називати?";
 
 // /start: text only, one button that opens the main menu.
 const START_MENU_TEXT = [
@@ -50,7 +49,7 @@ async function sendWelcome(env, chatId, userId, source = null) {
 async function startRegistration(env, chatId, userId) {
   const state = { step: "name", profile: { telegram_user_id: userId } };
   await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
-  const sent = await telegram(env, "sendMessage", { chat_id: chatId, text: START_TEXT, reply_markup: MAIN_MENU });
+  const sent = await telegram(env, "sendMessage", { chat_id: chatId, text: question("name"), parse_mode: "HTML", reply_markup: MAIN_MENU });
   if (sent.result?.message_id) { state.promptMessageId = sent.result.message_id; state.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(state)); }
 }
 // No bottom reply keyboard at all. The old panel is removed with
@@ -185,7 +184,7 @@ const INTEREST_LIMIT = 20;
 const CHARACTER_UNKNOWN = "Не знаю, як себе описати";
 const CHARACTERS = ["Сором'язливий", "Спокійний", "Товариський", "Відкритий", "Веселий", "Серйозний", "Доброзичливий", "Чутливий", "Емоційний", "Скромний", "Впертий", "Турботливий", "Замкнутий", "Допитливий", "Іронічний", CHARACTER_UNKNOWN];
 const CHARACTER_LIMIT = 5;
-const CHARACTER_TEXT = `Характер\nОбери риси, які найкраще тебе описують (до ${CHARACTER_LIMIT}).`;
+const CHARACTER_TEXT = `<b>Характер</b>\n\nОбери риси, які найкраще тебе описують, <b>до ${CHARACTER_LIMIT}</b>. Натисни ще раз, щоб прибрати.\n\nКоли закінчиш, натисни «Готово».`;
 
 function profileCharacter(profile) {
   return Array.isArray(profile?.character) ? CHARACTERS.filter((item) => profile.character.includes(item)) : [];
@@ -518,7 +517,7 @@ function cleanPlaceName(value) {
 
 // --- Ukrainian geography (KATOTTG) -------------------------------------
 const UKRAINE = COUNTRIES[0];
-const PLACE_TYPES = ["city", "district", "village"];
+const PLACE_TYPES = ["city", "village"];
 const PAGE_SIZE = 30;
 const TYPE_PREFIX = { M: "м.", C: "с.", X: "с-ще" };
 const TYPE_CODE = { M: "city", C: "village", X: "selyshche" };
@@ -613,9 +612,6 @@ function placeItems(state) {
       return { name: item.name, text: twin ? `${item.name} (${regionTitle(item.region)})` : item.name, data: `loc_s:${item.id}` };
     });
   }
-  if (stage === "district") {
-    return RAIONS.map((item, i) => ({ name: item[2], text: `${item[2]} (${regionTitle(item[1])})`, data: `loc_r:${i}` })).sort(byName);
-  }
   const region = regionIndex(state.locRegion);
   const villages = (SETTLEMENTS[region] || "").split("\n").filter(Boolean).map((line) => parseSettlement(line, region))
     .filter((item) => item.raion === state.locRaion && item.type !== "M").sort(byName);
@@ -660,7 +656,8 @@ function listButtons(items, page) {
 }
 
 function locationPrompt(state) {
-  const current = state.step === "edit" ? `\nЗараз: ${state.profile.location || "—"}` : "";
+  const current = state.step === "edit" ? `\n\nЗараз: <b>${escapeHtml(state.profile.location || "—")}</b>` : "";
+  const head = state.step === "edit" ? "<b>Звідки ти?</b>\n\n" : stepTitle(4, "Звідки ти?");
   const extra = state.step === "edit"
     ? [[{ text: "Очистити", callback_data: "edit_clear" }, { text: "Скасувати", callback_data: "edit_cancel" }]]
     : [[{ text: "Пропустити", callback_data: "skip:location" }]];
@@ -671,33 +668,32 @@ function locationPrompt(state) {
   };
   const stage = locationStage(state);
   if (stage === "country") {
-    return { text: `Звідки ти? Обери країну.${current}`, keyboard: [...grid(COUNTRIES.map((name, i) => [i, name]), "loc_c"), ...extra] };
+    return { text: `${head}Натисни на свою країну.${current}`, keyboard: [...grid(COUNTRIES.map((name, i) => [i, name]), "loc_c"), ...extra] };
   }
   const region = state.locType === "village" ? regionIndex(state.locRegion) : -1;
-  const chosen = [state.locCountry, region >= 0 && regionTitle(region), state.locRaion !== undefined && `${RAIONS[state.locRaion][2]} р-н`].filter(Boolean).join(", ");
-  let ask = "Напиши назву свого міста, селища чи села.";
+  const chosen = [state.locCountry, region >= 0 && regionTitle(region), state.locRaion !== undefined && `${RAIONS[state.locRaion][2]} р-н`].filter(Boolean).map(escapeHtml).join(", ");
+  let ask = "Напиши повідомленням назву свого міста чи села.";
   let buttons = [];
   if (stage === "type") {
-    ask = "Де ти живеш?";
+    ask = "Де ти живеш? Натисни кнопку.";
     buttons = [
       [{ text: "Я живу в місті", callback_data: "loc_l:city" }],
-      [{ text: "Я живу в районі", callback_data: "loc_l:district" }],
       [{ text: "Я живу в селі", callback_data: "loc_l:village" }],
     ];
   } else if (stage === "region") {
-    ask = "Обери область свого села.";
+    ask = "Натисни на область, де твоє село.";
     buttons = grid(REGIONS.map((item, i) => [i, i === 0 ? "АР Крим" : item[1]]).filter(([i]) => !isCityRegion(i)), "loc_o");
   } else if (stage === "raion") {
-    ask = "Обери район свого села.";
+    ask = "Тепер натисни на район.";
     buttons = grid(RAIONS.map((item, i) => [i, item[2], item[1]]).filter((item) => item[2] === region), "loc_r");
   } else if (stage !== "name") {
-    ask = { city: "Обери своє місто.", district: "Обери свій район.", village: "Обери своє село чи селище." }[stage] + " Можна написати назву, щоб знайти швидше.";
+    ask = `Натисни на своє ${stage === "city" ? "місто" : "село чи селище"}.\n\nЩоб не гортати, напиши назву або перші літери.`;
     const items = placeItems(state);
     const found = filterItems(items, state.locQuery);
-    if (!found.length) ask = `Не знайшов «${state.locQuery}». Ось увесь список, або напиши інакше.`;
+    if (!found.length) ask = `Не знайшов «${escapeHtml(state.locQuery)}». Напиши інакше або знайди у списку.`;
     buttons = listButtons(found.length ? found : items, state.locPage);
   }
-  return { text: `${chosen}\n\n${ask}${current}`, keyboard: [...buttons, [{ text: "Назад", callback_data: "loc_back" }], ...extra] };
+  return { text: `${head}${chosen}\n\n${ask}${current}`, keyboard: [...buttons, [{ text: "Назад", callback_data: "loc_back" }], ...extra] };
 }
 
 // One step back.
@@ -712,7 +708,7 @@ function locationBack(state) {
 
 async function sendLocationPrompt(env, chatId, userId, state, source = null, notice = "") {
   const { text, keyboard } = locationPrompt(state);
-  const sent = await deliverText(env, chatId, source || sourceFromState(state), notice + text, { reply_markup: { inline_keyboard: keyboard } });
+  const sent = await deliverText(env, chatId, source || sourceFromState(state), notice + text, { parse_mode: "HTML", reply_markup: { inline_keyboard: keyboard } });
   if (sent?.message_id) { state.promptMessageId = sent.message_id; state.promptHasPhoto = false; }
   await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
 }
@@ -724,7 +720,7 @@ const GEO_FIELDS = ["country", "loc_level", "region_id", "district_id", "settlem
 async function saveLocation(env, chatId, userId, state, place, source = null) {
   const { profile } = state;
   const country = state.locCountry;
-  const level = state.locType === "district" ? "district" : "settlement";
+  const level = "settlement";
   for (const key of GEO_FIELDS) delete profile[key];
   profile.country = country;
   const parts = [country];
@@ -766,7 +762,7 @@ async function handleLocationText(env, chatId, userId, state, text) {
   if (!name) return sendLocationPrompt(env, chatId, userId, state, null, "Напиши лише назву, без цифр і ком.\n\n");
   const stage = locationStage(state);
   if (stage === "name") return saveLocation(env, chatId, userId, state, { city: name });
-  if (!["city", "district", "village"].includes(stage)) return sendLocationPrompt(env, chatId, userId, state, null, "Обери кнопкою нижче.\n\n");
+  if (!["city", "village"].includes(stage)) return sendLocationPrompt(env, chatId, userId, state, null, "Обери кнопкою нижче.\n\n");
   state.locQuery = name;
   delete state.locPage;
   return sendLocationPrompt(env, chatId, userId, state);
@@ -888,14 +884,14 @@ function interestItemsKeyboard(profile, category) {
 }
 
 async function sendInterestsMenu(env, chatId, profile, intro = "", source = null) {
-  return deliverText(env, chatId, source, `${intro}<b>Інтереси</b>\nОбери категорію, а потім познач пункти кнопками. Можна обрати до ${INTEREST_LIMIT} інтересів.\n${escapeHtml(interestsSummary(profile))}`, {
+  return deliverText(env, chatId, source, `${intro}<b>Інтереси</b>\n\nВідкрий категорію й познач своє, до ${INTEREST_LIMIT} пунктів. Коли закінчиш, натисни «Готово».\n\n${escapeHtml(interestsSummary(profile))}`, {
     parse_mode: "HTML",
     reply_markup: interestCategoriesKeyboard(profile),
   });
 }
 
 async function sendInterestCategory(env, chatId, profile, category, source = null) {
-  return deliverText(env, chatId, source, `<b>${escapeHtml(category.title)}</b>\nНатискай на пункти, щоб обрати або прибрати. Позначка «+» означає, що інтерес уже вибрано.\n${escapeHtml(interestsSummary(profile))}`, {
+  return deliverText(env, chatId, source, `<b>${escapeHtml(category.title)}</b>\n\nНатисни, щоб обрати або прибрати. Обране позначене «+».\n\n${escapeHtml(interestsSummary(profile))}`, {
     parse_mode: "HTML",
     reply_markup: interestItemsKeyboard(profile, category),
   });
@@ -903,47 +899,44 @@ async function sendInterestCategory(env, chatId, profile, category, source = nul
 
 async function sendEditPrompt(env, chatId, field, profile, source = null) {
   const cancelRow = [{ text: "Скасувати", callback_data: "edit_cancel" }];
-  if (field === "name") {
-    return deliverText(env, chatId, source, "Введи нове ім’я:", { reply_markup: { inline_keyboard: [cancelRow] } });
-  } else if (field === "birthdate") {
-    return deliverText(env, chatId, source, `Введи дату народження у форматі ДД.ММ.РРРР (наприклад, 15.06.2002).\nЗараз: ${birthdateAgeText(profile.birthdate) || "—"}`, { reply_markup: { inline_keyboard: [[{ text: "Очистити дату", callback_data: "edit_clear" }], cancelRow] } });
-  } else if (field === "age") {
-    return deliverText(env, chatId, source, `Введи свій вік числом від 1 до 120.\nЗараз: ${profile.age ?? "—"}`, { reply_markup: { inline_keyboard: [cancelRow] } });
-  } else if (field === "gender") {
-    return deliverText(env, chatId, source, "Обери стать:", { reply_markup: { inline_keyboard: [
-        [{ text: "Хлопець", callback_data: "edit_gender:Хлопець" }, { text: "Дівчина", callback_data: "edit_gender:Дівчина" }],
-        cancelRow,
-      ] } });
-  } else if (field === "character") {
-    return deliverText(env, chatId, source, CHARACTER_TEXT, { reply_markup: characterKeyboard(profile, cancelRow) });
-  } else if (field === "looking_for") {
-    return deliverText(env, chatId, source, "Кого шукаєш? Обери один варіант.", { reply_markup: lookingForKeyboard(profile, cancelRow) });
-  } else if (field === "location") {
+  const send = (text, keyboard) => deliverText(env, chatId, source, text, { parse_mode: "HTML", reply_markup: keyboard });
+  const post = (title, how, current, ...rows) => send(
+    `<b>${title}</b>\n\n${how}${current === undefined ? "" : `\n\nЗараз: <b>${escapeHtml(current || "—")}</b>`}`,
+    { inline_keyboard: [...rows, cancelRow] });
+  if (field === "name") return post("Нове ім’я", "Напиши його повідомленням.", profile.name);
+  if (field === "birthdate") return post("Дата народження", "Напиши дату так: <b>15.06.2002</b>", birthdateAgeText(profile.birthdate), [{ text: "Очистити дату", callback_data: "edit_clear" }]);
+  if (field === "age") return post("Вік", "Напиши число від 1 до 120.", String(profile.age ?? ""));
+  if (field === "gender") return post("Стать", "Натисни кнопку нижче.", profile.gender, [{ text: "Хлопець", callback_data: "edit_gender:Хлопець" }, { text: "Дівчина", callback_data: "edit_gender:Дівчина" }]);
+  if (field === "character") return send(CHARACTER_TEXT, characterKeyboard(profile, cancelRow));
+  if (field === "looking_for") return send(LOOKING_TEXT, lookingForKeyboard(profile, cancelRow));
+  if (field === "location") {
     const { text, keyboard } = locationPrompt({ step: "edit", profile });
-    return deliverText(env, chatId, source, text, { reply_markup: { inline_keyboard: keyboard } });
-  } else if (field === "bio") {
-    return deliverText(env, chatId, source, `Напиши про себе (до 400 символів).\nЗараз: ${profile.bio || profile.description || "—"}`, { reply_markup: { inline_keyboard: [[{ text: "Очистити", callback_data: "edit_clear" }], cancelRow] } });
-  } else if (field === "photo") {
-    return deliverText(env, chatId, source, "Надішли нове фото:", { reply_markup: { inline_keyboard: [[{ text: "Видалити фото", callback_data: "edit_remove_photo" }], cancelRow] } });
+    return send(text, { inline_keyboard: keyboard });
   }
+  if (field === "bio") return post("Про себе", "Напиши кілька речень, до 400 символів.", profile.bio || profile.description, [{ text: "Очистити", callback_data: "edit_clear" }]);
+  if (field === "photo") return post("Фото", "Надішли нове фото в цей чат.", undefined, [{ text: "Видалити фото", callback_data: "edit_remove_photo" }]);
 }
 
+const LOOKING_TEXT = "<b>Кого шукаєш?</b>\n\nНатисни один варіант.";
+
+const stepTitle = (number, title) => `Крок ${number} із 9\n<b>${title}</b>\n\n`;
+
 function question(step) {
-  if (step === "name") return "Як тебе називати?";
-  if (step === "birthdate") return "Коли твій день народження?\nВведи дату у форматі ДД.ММ.РРРР (наприклад, 15.06.2002).\nАбо натисни «Пропустити» і вкажи вік вручну.";
-  if (step === "age") return "Скільки тобі років?";
-  if (step === "gender") return "Твоя стать?";
-  if (step === "character") return CHARACTER_TEXT;
-  if (step === "looking_for") return "Кого шукаєш? Обери один варіант. (необов'язково)";
+  if (step === "name") return stepTitle(1, "Як тебе називати?") + "Напиши своє ім’я повідомленням.";
+  if (step === "birthdate") return stepTitle(2, "Коли твій день народження?") + "Напиши дату так: <b>15.06.2002</b>\n\nАбо натисни «Пропустити», тоді я запитаю лише вік.";
+  if (step === "age") return stepTitle(2, "Скільки тобі років?") + "Напиши число, наприклад <b>24</b>.";
+  if (step === "gender") return stepTitle(3, "Твоя стать?") + "Натисни кнопку нижче.";
   if (step === "location") return locationPrompt({ profile: {} }).text;
-  if (step === "bio") return "Розкажи трохи про себе\nКілька слів про свої інтереси та хобі — це буде твій опис у профілі. (необов'язково)";
-  if (step === "photo") return "Додати фото? (необов'язково)";
-  if (step === "interests") return "Обери свої інтереси кнопками нижче. (необов'язково)";
+  if (step === "looking_for") return stepTitle(5, "Кого шукаєш?") + "Натисни один варіант або «Пропустити».";
+  if (step === "character") return stepTitle(6, "Який у тебе характер?") + `Обери до <b>${CHARACTER_LIMIT}</b> рис. Натисни ще раз, щоб прибрати.\n\nКоли закінчиш, натисни «Готово».`;
+  if (step === "interests") return stepTitle(7, "Що тобі цікаво?") + "Відкрий категорію й познач своє.\n\nКоли закінчиш, натисни «Готово».";
+  if (step === "photo") return stepTitle(8, "Додай фото") + "Надішли одне фото в цей чат або натисни «Пропустити».";
+  if (step === "bio") return stepTitle(9, "Розкажи про себе") + "Напиши кілька речень: чим займаєшся, що любиш.\n\nАбо натисни «Пропустити».";
   return "";
 }
 
 async function sendQuestion(env, chatId, step, source = null) {
-  let text = question(step);
+  const text = question(step);
   let reply_markup;
   if (step === "gender") {
     reply_markup = { inline_keyboard: [[
@@ -956,14 +949,13 @@ async function sendQuestion(env, chatId, step, source = null) {
     reply_markup = lookingForKeyboard({}, [{ text: "Пропустити", callback_data: "skip:looking_for" }]);
   } else if (step === "interests") {
     const profile = { interests: [] };
-    text = `${question(step)}\n${interestsSummary(profile)}`;
     reply_markup = interestCategoriesKeyboard(profile);
   } else if (step === "location") {
     reply_markup = { inline_keyboard: locationPrompt({ profile: {} }).keyboard };
   } else if (["photo", "birthdate", "bio"].includes(step)) {
     reply_markup = { inline_keyboard: [[{ text: "Пропустити", callback_data: `skip:${step}` }]] };
   }
-  return deliverText(env, chatId, source, text, { reply_markup });
+  return deliverText(env, chatId, source, text, { parse_mode: "HTML", reply_markup });
 }
 
 // Steps after gender, in profile order. Answered ones are skipped, so a
@@ -1112,7 +1104,7 @@ async function sendChatInvite(env, chatId, userId, targetId) {
 async function startChat(env, aId, bId) {
   await env.PROFILES.put(`chat:${aId}`, String(bId));
   await env.PROFILES.put(`chat:${bId}`, String(aId));
-  const text = "Чат розпочато.\nПишіть повідомлення, бот передаватиме їх співрозмовнику.\nЩоб завершити розмову, надішли /stop.";
+  const text = "Чат розпочато\n\nПросто пиши сюди, я передам повідомлення співрозмовнику.\n\nЩоб завершити розмову, надішли /stop.";
   for (const id of [aId, bId]) {
     try { await telegram(env, "sendMessage", { chat_id: Number(id), text }); } catch (error) { console.error("startChat notify failed:", error); }
   }
@@ -1348,7 +1340,6 @@ export default {
           else if (action === "loc_l" && stage === "type" && PLACE_TYPES.includes(value)) st.locType = value;
           else if (action === "loc_o" && stage === "region" && REGIONS[number] && !isCityRegion(number)) st.locRegion = REGIONS[number][0];
           else if (action === "loc_r" && stage === "raion" && RAIONS[number]?.[1] === region) st.locRaion = number;
-          else if (action === "loc_r" && stage === "district" && RAIONS[number]) place = { region: RAIONS[number][1], raion: number };
           else if (action === "loc_p" && Number.isInteger(number)) st.locPage = number;
           else if (action === "loc_s" && ["city", "village"].includes(stage)) {
             const found = findById(value);
@@ -1387,7 +1378,7 @@ export default {
           st.profile.character = toggleCharacter(profileCharacter(st.profile), item);
           await env.PROFILES.put(`state:${userId}`, JSON.stringify(st));
           const cancelRow = inEdit ? [{ text: "Скасувати", callback_data: "edit_cancel" }] : null;
-          await deliverText(env, chatId, source, CHARACTER_TEXT, { reply_markup: characterKeyboard(st.profile, cancelRow) });
+          await deliverText(env, chatId, source, inEdit ? CHARACTER_TEXT : question("character"), { parse_mode: "HTML", reply_markup: characterKeyboard(st.profile, cancelRow) });
           return new Response("ok");
         }
         if (data === "edit_remove_photo") {
