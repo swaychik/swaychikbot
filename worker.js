@@ -47,7 +47,7 @@ async function sendWelcome(env, chatId, userId, source = null) {
 }
 
 async function startRegistration(env, chatId, userId) {
-  const state = { step: "name", profile: { telegram_user_id: userId } };
+  const state = { step: "name", profile: { id: crypto.randomUUID(), telegram_user_id: userId, status: "onboarding" } };
   await env.PROFILES.put(`state:${userId}`, JSON.stringify(state));
   const sent = await telegram(env, "sendMessage", { chat_id: chatId, text: question("name"), parse_mode: "HTML", reply_markup: MAIN_MENU });
   if (sent.result?.message_id) { state.promptMessageId = sent.result.message_id; state.promptHasPhoto = false; await env.PROFILES.put(`state:${userId}`, JSON.stringify(state)); }
@@ -60,6 +60,7 @@ async function startRegistration(env, chatId, userId) {
 const MAIN_MENU = { remove_keyboard: true };
 
 const BOT_COMMANDS = [
+  { command: "delete", description: "Видалити акаунт" },
   { command: "start", description: "Почати або створити профіль" },
   { command: "profile", description: "Мій профіль" },
   { command: "stop", description: "Завершити чат" },
@@ -801,8 +802,28 @@ function profileCaption(profile, forOthers = false) {
   ].join("\n");
 }
 
+// The last step of registration: the card as others will see it.
+async function showPreview(env, chatId, source, profile) {
+  const caption = `<b>Ось як тебе бачитимуть інші. Усе ок?</b>\n\n${profileCaption(profile, true).replace(/^[^\n]*\n[━]+\n/, "")}`;
+  const keyboard = { inline_keyboard: [[
+    { text: "Так, зберегти", callback_data: "onboard_ok" },
+    { text: "Змінити", callback_data: "edit_profile_menu" },
+  ]] };
+  const photo = profile.photo_file_id || profile.photo_url;
+  if (photo) {
+    try { return await deliverPhoto(env, chatId, source, photo, caption, keyboard); } catch (error) { console.error("preview photo failed:", error); }
+  }
+  return deliverText(env, chatId, source, caption, { parse_mode: "HTML", reply_markup: keyboard });
+}
+
 async function showProfile(env, chatId, userId, source = null, saved = null) {
   const profile = saved || await getProfile(env, userId);
+  if (profile?.status === "onboarding") {
+    if (saved || (await env.PROFILES.get(`profile:${userId}`))) return showPreview(env, chatId, source, profile);
+    // still answering: "Мій профіль" repeats the current question
+    const draft = await env.PROFILES.get(`state:${userId}`, "json");
+    return sendQuestion(env, chatId, draft.step);
+  }
   if (!profile) {
     await deliverText(env, chatId, source, "Профіль ще не створено. Надішли /start, щоб почати.", { reply_markup: MAIN_MENU });
     return;
@@ -843,6 +864,34 @@ async function sendProfileEditMenu(env, chatId, source = null, saved = null) {
       [{ text: "Назад до профілю", callback_data: "show_profile" }],
     ] },
   });
+}
+
+async function deleteAccount(env, userId) {
+  const profile = (await env.PROFILES.get(`profile:${userId}`, "json"))
+    || (await env.PROFILES.get(`state:${userId}`, "json"))?.profile;
+  try { await endChat(env, userId); } catch (error) { console.error("delete: end chat failed:", error); }
+  const keys = ["profile", "state", "rnd_seen", "rnd_view", "rnd_mode"].map((prefix) => `${prefix}:${userId}`);
+  if (profile?.id) keys.push(`uid:${profile.id}`);
+  for (const key of keys) await env.PROFILES.delete(key);
+  try { await deleteCloudinaryPhoto(env, profile?.photo_public_id); } catch (error) { console.error("delete: photo failed:", profile?.photo_public_id, error); }
+  try { await deleteProfileFromFirebase(env, userId); } catch (error) { console.error("delete: Firestore failed:", userId, error); }
+}
+
+// Other users only ever get this random id (in button data), never the Telegram id.
+async function publicRef(env, userId) {
+  const profile = await getProfile(env, userId);
+  if (!profile) return String(userId);
+  if (!profile.id) {
+    profile.id = crypto.randomUUID();
+    await env.PROFILES.put(`profile:${userId}`, JSON.stringify(profile), { metadata: { geo: geoOf(profile) || 0 } });
+  }
+  await env.PROFILES.put(`uid:${profile.id}`, String(userId));
+  return profile.id;
+}
+
+// Buttons on older messages still carry the number.
+async function resolveRef(env, ref) {
+  return /^\d+$/.test(ref) ? ref : (await env.PROFILES.get(`uid:${ref}`)) || "0";
 }
 
 async function sendDeleteProfileConfirmation(env, chatId, source = null) {
@@ -919,7 +968,7 @@ const LOOKING_TEXT = "<b>Кого шукаєш?</b>\n\nНатисни один �
 const stepTitle = (number, title) => `Крок ${number} із 9\n<b>${title}</b>\n\n`;
 
 function question(step) {
-  if (step === "name") return stepTitle(1, "Як тебе називати?") + "Напиши своє ім’я повідомленням.";
+  if (step === "name") return stepTitle(1, "Як тебе підписувати в анкеті?") + "Напиши ім’я чи псевдонім, можна не справжнє.";
   if (step === "birthdate") return stepTitle(2, "Коли твій день народження?") + "Напиши дату так: <b>15.06.2002</b>\n\nАбо натисни «Пропустити», тоді я запитаю лише вік.";
   if (step === "age") return stepTitle(2, "Скільки тобі років?") + "Напиши число, наприклад <b>24</b>.";
   if (step === "gender") return stepTitle(3, "Твоя стать?") + "Натисни кнопку нижче.";
@@ -927,7 +976,7 @@ function question(step) {
   if (step === "looking_for") return stepTitle(5, "Кого шукаєш?") + "Натисни один варіант або «Пропустити».";
   if (step === "character") return stepTitle(6, "Який у тебе характер?") + `Обери до <b>${CHARACTER_LIMIT}</b> рис. Натисни ще раз, щоб прибрати.\n\nКоли закінчиш, натисни «Готово».`;
   if (step === "interests") return stepTitle(7, "Що тобі цікаво?") + "Відкрий категорію й познач своє.\n\nКоли закінчиш, натисни «Готово».";
-  if (step === "photo") return stepTitle(8, "Додай фото") + "Надішли одне фото в цей чат або натисни «Пропустити».";
+  if (step === "photo") return stepTitle(8, "Додай фото") + "Надішли одне фото в цей чат або натисни «Без фото».";
   if (step === "bio") return stepTitle(9, "Розкажи про себе") + "Напиши кілька речень: чим займаєшся, що любиш.\n\nАбо натисни «Пропустити».";
   return "";
 }
@@ -950,7 +999,7 @@ async function sendQuestion(env, chatId, step, source = null) {
   } else if (step === "location") {
     reply_markup = { inline_keyboard: locationPrompt({ profile: {} }).keyboard };
   } else if (["photo", "birthdate", "bio"].includes(step)) {
-    reply_markup = { inline_keyboard: [[{ text: "Пропустити", callback_data: `skip:${step}` }]] };
+    reply_markup = { inline_keyboard: [[{ text: step === "photo" ? "Без фото" : "Пропустити", callback_data: `skip:${step}` }]] };
   }
   return deliverText(env, chatId, source, text, { parse_mode: "HTML", reply_markup });
 }
@@ -999,7 +1048,7 @@ function commonTraits(a, b) {
 // Adults and minors never see or message each other.
 function sameAgeGroup(a, b) {
   const x = profileAge(a), y = profileAge(b);
-  return Boolean(x && y) && (x < 18) === (y < 18);
+  return Boolean(x && y) && (x < 18) === (y < 18) && b.status !== "onboarding";
 }
 
 async function hiddenIds(env, userId) {
@@ -1009,7 +1058,8 @@ async function hiddenIds(env, userId) {
 // Whether userId may see or contact targetId (age group and reports).
 async function canMeet(env, userId, targetId) {
   if ((await hiddenIds(env, userId)).includes(String(targetId))) return false;
-  return sameAgeGroup(await getProfile(env, userId), await getProfile(env, targetId));
+  const me = await getProfile(env, userId);
+  return me?.status !== "onboarding" && sameAgeGroup(me, await getProfile(env, targetId));
 }
 
 function isCompatible(a, b) {
@@ -1091,6 +1141,7 @@ async function showRandomProfile(env, chatId, userId, source = null, mode = null
     await deliverText(env, chatId, source, "Щоб шукати поруч, спочатку заново вкажи, звідки ти.", { reply_markup: { inline_keyboard: [[{ text: "Вказати, звідки я", callback_data: "edit:location" }], [{ text: "Назад", callback_data: "welcome_back" }]] } });
     return;
   }
+  if (me.status === "onboarding") { await showProfile(env, chatId, userId, source); return; }
   if (!profileAge(me)) {
     await deliverText(env, chatId, source, "Щоб бачити інших користувачів, спочатку вкажи дату народження.", { reply_markup: { inline_keyboard: [[{ text: "Вказати дату народження", callback_data: "edit:birthdate" }], [{ text: "Назад", callback_data: "welcome_back" }]] } });
     return;
@@ -1132,7 +1183,7 @@ async function showRandomProfile(env, chatId, userId, source = null, mode = null
   await env.PROFILES.put(`rnd_seen:${userId}`, JSON.stringify(seen.slice(-200)));
   await env.PROFILES.put(`rnd_view:${userId}`, targetId);
   const caption = randomCaption(target, mode, me);
-  const keyboard = randomKeyboard(targetId);
+  const keyboard = randomKeyboard(await publicRef(env, targetId));
   const photo = target.photo_file_id || target.photo_url;
   if (photo) {
     try { await deliverPhoto(env, chatId, source, photo, caption, keyboard); return; } catch (error) { console.error("random photo failed:", error); }
@@ -1141,6 +1192,7 @@ async function showRandomProfile(env, chatId, userId, source = null, mode = null
 }
 
 async function sendChatInvite(env, chatId, userId, targetId) {
+  const ref = await publicRef(env, userId);
   const me = await getProfile(env, userId);
   if (!me) return;
   if (String(targetId) === String(userId)) return;
@@ -1163,8 +1215,8 @@ async function sendChatInvite(env, chatId, userId, targetId) {
       text: `<b>${name}${bio}</b> побачив(ла) твій профіль і хоче з тобою поспілкуватися.\n\nПриймаєш?`,
       parse_mode: "HTML",
       reply_markup: { inline_keyboard: [[
-        { text: "Приймаю", callback_data: `inv_yes:${userId}` },
-        { text: "Відхиляю", callback_data: `inv_no:${userId}` },
+        { text: "Приймаю", callback_data: `inv_yes:${ref}` },
+        { text: "Відхиляю", callback_data: `inv_no:${ref}` },
       ]] },
     });
     await telegram(env, "sendMessage", { chat_id: chatId, text: "Запрошення надіслано. Чекаємо на відповідь." });
@@ -1217,13 +1269,14 @@ async function handleRandomCallback(env, data, chatId, userId, source) {
     return true;
   }
   if (data.startsWith("rnd_report:") || data.startsWith("rep_no:")) {
-    const targetId = data.split(":")[1];
+    const targetId = data.split(":")[1]; // passed on to the buttons as is
     const keyboard = data.startsWith("rnd_report:") ? reportKeyboard(targetId) : randomKeyboard(targetId);
     await tryEdit(env, "editMessageReplyMarkup", { chat_id: chatId, message_id: source?.message_id, reply_markup: keyboard });
     return true;
   }
   if (data.startsWith("rep:")) {
-    const [, index, targetId] = data.split(":");
+    const [, index, ref] = data.split(":");
+    const targetId = await resolveRef(env, ref);
     const reason = REPORT_REASONS[Number(index)];
     if (!reason || targetId === String(userId) || !(await getProfile(env, targetId))) return true;
     await saveReport(env, userId, targetId, reason);
@@ -1241,7 +1294,7 @@ async function handleRandomCallback(env, data, chatId, userId, source) {
     if (!prev || !(await canMeet(env, userId, prevId))) { await sendWelcome(env, chatId, userId, source); return true; }
     await env.PROFILES.put(`rnd_seen:${userId}`, JSON.stringify(seen.slice(0, idx)));
     await env.PROFILES.put(`rnd_view:${userId}`, prevId);
-    const keyboard = randomKeyboard(prevId);
+    const keyboard = randomKeyboard(await publicRef(env, prevId));
     const photo = prev.photo_file_id || prev.photo_url;
     const caption = randomCaption(prev, (await env.PROFILES.get(`rnd_mode:${userId}`)) || "all", await getProfile(env, userId));
     if (photo) {
@@ -1251,11 +1304,11 @@ async function handleRandomCallback(env, data, chatId, userId, source) {
     return true;
   }
   if (data.startsWith("rnd_chat:")) {
-    await sendChatInvite(env, chatId, userId, data.split(":")[1]);
+    await sendChatInvite(env, chatId, userId, await resolveRef(env, data.split(":")[1]));
     return true;
   }
   if (data.startsWith("inv_yes:") || data.startsWith("inv_no:")) {
-    const fromId = data.split(":")[1];
+    const fromId = await resolveRef(env, data.split(":")[1]);
     const pending = await env.PROFILES.get(`invite:${fromId}:${userId}`);
     if (!pending) {
       await deliverText(env, chatId, source, "Це запрошення вже неактуальне.");
@@ -1339,20 +1392,17 @@ export default {
           return new Response("ok");
         }
         if (data === "confirm_reset_profile") {
-          const savedProfile = await env.PROFILES.get(`profile:${userId}`, "json");
-          const currentState = await env.PROFILES.get(`state:${userId}`, "json");
-          const profile = savedProfile || currentState?.profile;
-          if (!profile) {
-            await deliverText(env, chatId, source, "Профіль не знайдено.", { reply_markup: MAIN_MENU });
-            return new Response("ok");
+          await deleteAccount(env, userId);
+          await deliverText(env, chatId, source, "Акаунт видалено. Щоб створити новий, надішли /start.", { reply_markup: MAIN_MENU });
+          return new Response("ok");
+        }
+        if (data === "onboard_ok") {
+          const p = await env.PROFILES.get(`profile:${userId}`, "json");
+          if (p) {
+            p.status = "active";
+            await persistProfile(env, userId, p);
+            await sendWelcome(env, chatId, userId, source);
           }
-          if (profile.photo_public_id) {
-            await deleteCloudinaryPhoto(env, profile.photo_public_id);
-          }
-          await deleteProfileFromFirebase(env, userId);
-          await env.PROFILES.delete(`profile:${userId}`);
-          await env.PROFILES.delete(`state:${userId}`);
-          await deliverText(env, chatId, source, "Профіль і фото видалено. Надішли /start, щоб створити новий профіль.", { reply_markup: MAIN_MENU });
           return new Response("ok");
         }
         if (data === "show_profile") { await showProfile(env, chatId, userId, source); return new Response("ok"); }
@@ -1593,7 +1643,27 @@ export default {
 
       if (/^\/start(?:@\w+)?(?:\s|$)/i.test(text)) {
         await registerBotCommands(env);
-        await sendStartMenu(env, chatId);
+        const existing = await env.PROFILES.get(`profile:${userId}`, "json");
+        const draft = await env.PROFILES.get(`state:${userId}`, "json");
+        if (existing) {
+          await env.PROFILES.delete(`state:${userId}`);
+          if (existing.status === "onboarding") await showProfile(env, chatId, userId);
+          else await sendWelcome(env, chatId, userId);
+        } else if (draft?.profile && draft.step !== "edit") {
+          const sent = await sendQuestion(env, chatId, draft.step);
+          if (sent?.message_id) {
+            draft.promptMessageId = sent.message_id;
+            draft.promptHasPhoto = false;
+            await env.PROFILES.put(`state:${userId}`, JSON.stringify(draft));
+          }
+        } else {
+          await telegram(env, "sendMessage", { chat_id: chatId, text: START_MENU_TEXT, parse_mode: "HTML" });
+          await startRegistration(env, chatId, userId);
+        }
+        return new Response("ok");
+      }
+      if (/^\/delete(?:@\w+)?(?:\s|$)/i.test(text)) {
+        await sendDeleteProfileConfirmation(env, chatId);
         return new Response("ok");
       }
 
@@ -1724,8 +1794,11 @@ await deleteMessageQuiet(env, chatId, message.message_id);
         await saveAndAsk(env, chatId, userId, state, "photo_file_id", photo);
       }
       return new Response("ok");
-    } catch {
-      return new Response("Temporary processing error", { status: 500 });
+    } catch (error) {
+      console.error("Update failed:", error);
+      const chatId = update.message?.chat?.id || update.callback_query?.message?.chat?.id;
+      try { if (chatId) await telegram(env, "sendMessage", { chat_id: chatId, text: "Щось пішло не так. Спробуй ще раз або надішли /start." }); } catch {}
+      return new Response("ok");
     }
   },
 };
