@@ -33,8 +33,8 @@ function welcomeKeyboard(hasProfile) {
   const rows = [];
   if (hasProfile) rows.push([{ text: "Мій профіль", callback_data: "show_profile" }]);
   else rows.push([{ text: "Зареєструватися", callback_data: "welcome_register" }]);
-  rows.push([{ text: "За інтересами", callback_data: "search_interests" }]);
-  rows.push([{ text: "Поруч зі мною", callback_data: "search_city" }]);
+  rows.push([{ text: "Сумісність", callback_data: "search_match" }]);
+  rows.push([{ text: "Недалеко від мене", callback_data: "search_city" }]);
   rows.push([{ text: "Випадково", callback_data: "search_random" }]);
   rows.push([{ text: "Назад", callback_data: "start_menu" }]);
   return { inline_keyboard: rows };
@@ -649,14 +649,13 @@ function listButtons(items, page) {
   if (row.length) rows.push(row);
   if (pages > 1) rows.push([
     { text: "◀", callback_data: `loc_p:${(current + pages - 1) % pages}` },
-    { text: `${current + 1} / ${pages}`, callback_data: `loc_p:${current}` },
+    { text: `${current + 1} / ${pages}`, callback_data: `loc_p:` },
     { text: "▶", callback_data: `loc_p:${(current + 1) % pages}` },
   ]);
   return rows;
 }
 
 function locationPrompt(state) {
-  const current = state.step === "edit" ? `\n\nЗараз: <b>${escapeHtml(state.profile.location || "—")}</b>` : "";
   const head = state.step === "edit" ? "<b>Звідки ти?</b>\n\n" : stepTitle(4, "Звідки ти?");
   const extra = state.step === "edit"
     ? [[{ text: "Очистити", callback_data: "edit_clear" }, { text: "Скасувати", callback_data: "edit_cancel" }]]
@@ -668,7 +667,7 @@ function locationPrompt(state) {
   };
   const stage = locationStage(state);
   if (stage === "country") {
-    return { text: `${head}Натисни на свою країну.${current}`, keyboard: [...grid(COUNTRIES.map((name, i) => [i, name]), "loc_c"), ...extra] };
+    return { text: `${head}Натисни на свою країну.`, keyboard: [...grid(COUNTRIES.map((name, i) => [i, name]), "loc_c"), ...extra] };
   }
   const region = state.locType === "village" ? regionIndex(state.locRegion) : -1;
   const chosen = [state.locCountry, region >= 0 && regionTitle(region), state.locRaion !== undefined && `${RAIONS[state.locRaion][2]} р-н`].filter(Boolean).map(escapeHtml).join(", ");
@@ -693,7 +692,7 @@ function locationPrompt(state) {
     if (!found.length) ask = `Не знайшов «${escapeHtml(state.locQuery)}». Напиши інакше або знайди у списку.`;
     buttons = listButtons(found.length ? found : items, state.locPage);
   }
-  return { text: `${head}${chosen}\n\n${ask}${current}`, keyboard: [...buttons, [{ text: "Назад", callback_data: "loc_back" }], ...extra] };
+  return { text: `${head}${chosen}\n\n${ask}`, keyboard: [...buttons, [{ text: "Назад", callback_data: "loc_back" }], ...extra] };
 }
 
 // One step back.
@@ -900,21 +899,19 @@ async function sendInterestCategory(env, chatId, profile, category, source = nul
 async function sendEditPrompt(env, chatId, field, profile, source = null) {
   const cancelRow = [{ text: "Скасувати", callback_data: "edit_cancel" }];
   const send = (text, keyboard) => deliverText(env, chatId, source, text, { parse_mode: "HTML", reply_markup: keyboard });
-  const post = (title, how, current, ...rows) => send(
-    `<b>${title}</b>\n\n${how}${current === undefined ? "" : `\n\nЗараз: <b>${escapeHtml(current || "—")}</b>`}`,
-    { inline_keyboard: [...rows, cancelRow] });
-  if (field === "name") return post("Нове ім’я", "Напиши його повідомленням.", profile.name);
-  if (field === "birthdate") return post("Дата народження", "Напиши дату так: <b>15.06.2002</b>", birthdateAgeText(profile.birthdate), [{ text: "Очистити дату", callback_data: "edit_clear" }]);
-  if (field === "age") return post("Вік", "Напиши число від 1 до 120.", String(profile.age ?? ""));
-  if (field === "gender") return post("Стать", "Натисни кнопку нижче.", profile.gender, [{ text: "Хлопець", callback_data: "edit_gender:Хлопець" }, { text: "Дівчина", callback_data: "edit_gender:Дівчина" }]);
+  const post = (title, how, ...rows) => send(`<b>${title}</b>\n\n${how}`, { inline_keyboard: [...rows, cancelRow] });
+  if (field === "name") return post("Нове ім’я", "Напиши його повідомленням.");
+  if (field === "birthdate") return post("Дата народження", "Напиши дату так: <b>15.06.2002</b>", [{ text: "Очистити дату", callback_data: "edit_clear" }]);
+  if (field === "age") return post("Вік", "Напиши число від 1 до 120.");
+  if (field === "gender") return post("Стать", "Натисни кнопку нижче.", [{ text: "Хлопець", callback_data: "edit_gender:Хлопець" }, { text: "Дівчина", callback_data: "edit_gender:Дівчина" }]);
   if (field === "character") return send(CHARACTER_TEXT, characterKeyboard(profile, cancelRow));
   if (field === "looking_for") return send(LOOKING_TEXT, lookingForKeyboard(profile, cancelRow));
   if (field === "location") {
     const { text, keyboard } = locationPrompt({ step: "edit", profile });
     return send(text, { inline_keyboard: keyboard });
   }
-  if (field === "bio") return post("Про себе", "Напиши кілька речень, до 400 символів.", profile.bio || profile.description, [{ text: "Очистити", callback_data: "edit_clear" }]);
-  if (field === "photo") return post("Фото", "Надішли нове фото в цей чат.", undefined, [{ text: "Видалити фото", callback_data: "edit_remove_photo" }]);
+  if (field === "bio") return post("Про себе", "Напиши кілька речень, до 400 символів.", [{ text: "Очистити", callback_data: "edit_clear" }]);
+  if (field === "photo") return post("Фото", "Надішли нове фото в цей чат.", [{ text: "Видалити фото", callback_data: "edit_remove_photo" }]);
 }
 
 const LOOKING_TEXT = "<b>Кого шукаєш?</b>\n\nНатисни один варіант.";
@@ -989,10 +986,28 @@ async function saveAndAsk(env, chatId, userId, state, key, value, source = null)
   return sent;
 }
 
-function randomCaption(profile, mode = "all") {
+function profileAge(profile) {
+  const born = profile?.birthdate ? parseBirthdate(profile.birthdate) : null;
+  return Number(born ? calcAge(born) : profile?.age) || 0;
+}
+
+function commonTraits(a, b) {
+  const theirs = new Set([...profileInterests(b), ...profileCharacter(b)]);
+  return [...profileInterests(a), ...profileCharacter(a)].filter((item) => item !== CHARACTER_UNKNOWN && theirs.has(item));
+}
+
+// Adults and minors are never matched with each other.
+function isCompatible(a, b) {
+  const x = profileAge(a), y = profileAge(b);
+  if (!x || !y || (x < 18) !== (y < 18)) return false;
+  return Math.abs(x - y) <= (x < 18 ? 2 : 5) && commonTraits(a, b).length > 0;
+}
+
+function randomCaption(profile, mode = "all", me = null) {
   const base = profileCaption(profile, true).replace(/^[^\n]*\n[━]+\n/, "");
-  const title = titleBlock(mode === "city" ? "Поруч зі мною" : "Випадковий профіль");
-  return `${title}\n${base}`;
+  const title = titleBlock({ city: "Недалеко від мене", match: "Сумісність" }[mode] || "Випадковий профіль");
+  const shared = mode === "match" && me ? commonTraits(me, profile) : [];
+  return `${title}\n${base}${shared.length ? `\n\n<b>Спільне:</b> ${escapeHtml(shared.slice(0, 6).join(", "))}` : ""}`;
 }
 
 function randomKeyboard(targetId) {
@@ -1032,6 +1047,11 @@ async function showRandomProfile(env, chatId, userId, source = null, mode = null
     await deliverText(env, chatId, source, "Щоб шукати поруч, спочатку заново вкажи, звідки ти.", { reply_markup: { inline_keyboard: [[{ text: "Вказати, звідки я", callback_data: "edit:location" }], [{ text: "Назад", callback_data: "welcome_back" }]] } });
     return;
   }
+  if (mode === "match" && (!profileAge(me) || !commonTraits(me, me).length)) {
+    await deliverText(env, chatId, source, "<b>Сумісність</b>\n\nЩоб підібрати схожих людей, вкажи свій вік та обери характер або інтереси.", { parse_mode: "HTML", reply_markup: { inline_keyboard: [[{ text: "Заповнити профіль", callback_data: "edit_profile_menu" }], [{ text: "Назад", callback_data: "welcome_back" }]] } });
+    return;
+  }
+  const fits = (profile) => mode !== "match" || isCompatible(me, profile);
   await env.PROFILES.put(`rnd_mode:${userId}`, mode);
   // each kind of search has its own history
   let seen = mode !== previousMode ? [] : (await env.PROFILES.get(`rnd_seen:${userId}`, "json")) || [];
@@ -1040,6 +1060,10 @@ async function showRandomProfile(env, chatId, userId, source = null, mode = null
     // profiles saved before the geo metadata are read once to get their place
     const matches = await Promise.all(others.map(async (item) =>
       sameArea(myGeo, item.geo === undefined ? geoOf(await env.PROFILES.get(`profile:${item.id}`, "json")) : item.geo)));
+    others = others.filter((_, i) => matches[i]);
+  }
+  if (mode === "match") {
+    const matches = await Promise.all(others.map(async (item) => fits(await env.PROFILES.get(`profile:${item.id}`, "json"))));
     others = others.filter((_, i) => matches[i]);
   }
   const all = others.map((item) => item.id);
@@ -1051,18 +1075,19 @@ async function showRandomProfile(env, chatId, userId, source = null, mode = null
     [targetId] = pool.splice(Math.floor(Math.random() * pool.length), 1);
     target = await env.PROFILES.get(`profile:${targetId}`, "json");
     if (mode === "city" && !sameArea(myGeo, geoOf(target))) target = null;
+    if (target && !fits(target)) target = null;
   }
   if (!target) {
     const back = [{ text: "Назад", callback_data: "welcome_back" }];
     await deliverText(env, chatId, source,
-      mode === "city" ? `Поки що немає інших анкет поруч (${me.location}). Спробуй пізніше.` : "Поки що немає інших профілів. Спробуй пізніше.",
-      { reply_markup: { inline_keyboard: mode === "city" ? [[{ text: "Випадково", callback_data: "search_random" }], back] : [back] } });
+      mode === "match" ? "Поки що немає людей зі схожими характером, інтересами та віком. Спробуй пізніше." : mode === "city" ? `Поки що немає інших анкет недалеко від тебе (${me.location}). Спробуй пізніше.` : "Поки що немає інших профілів. Спробуй пізніше.",
+      { reply_markup: { inline_keyboard: mode !== "all" ? [[{ text: "Випадково", callback_data: "search_random" }], back] : [back] } });
     return;
   }
   seen.push(targetId);
   await env.PROFILES.put(`rnd_seen:${userId}`, JSON.stringify(seen.slice(-200)));
   await env.PROFILES.put(`rnd_view:${userId}`, targetId);
-  const caption = randomCaption(target, mode);
+  const caption = randomCaption(target, mode, me);
   const keyboard = randomKeyboard(targetId);
   const photo = target.photo_file_id || target.photo_url;
   if (photo) {
@@ -1137,8 +1162,9 @@ async function relayChatMessage(env, message, peerId) {
 
 // Обробка callback-кнопок рандому та чату. Повертає true, якщо оброблено.
 async function handleRandomCallback(env, data, chatId, userId, source) {
-  if (data === "search_random" || data === "search_city" || data === "rnd_next") {
-    const mode = { search_random: "all", search_city: "city" }[data] || null;
+  // "search_interests" is the old name of the button on earlier messages
+  if (data === "search_random" || data === "search_city" || data === "search_match" || data === "search_interests" || data === "rnd_next") {
+    const mode = { search_random: "all", search_city: "city", search_match: "match", search_interests: "match" }[data] || null;
     await showRandomProfile(env, chatId, userId, source, mode);
     return true;
   }
@@ -1154,7 +1180,7 @@ async function handleRandomCallback(env, data, chatId, userId, source) {
     await env.PROFILES.put(`rnd_view:${userId}`, prevId);
     const keyboard = randomKeyboard(prevId);
     const photo = prev.photo_file_id || prev.photo_url;
-    const caption = randomCaption(prev, (await env.PROFILES.get(`rnd_mode:${userId}`)) || "all");
+    const caption = randomCaption(prev, (await env.PROFILES.get(`rnd_mode:${userId}`)) || "all", await getProfile(env, userId));
     if (photo) {
       try { await deliverPhoto(env, chatId, source, photo, caption, keyboard); return true; } catch {}
     }
@@ -1239,15 +1265,6 @@ export default {
           }
           await deleteMessageQuiet(env, chatId, callback.message?.message_id);
           await startRegistration(env, chatId, userId);
-          return new Response("ok");
-        }
-        if (data === "search_interests") {
-          const existing = await getProfile(env, userId);
-          if (!existing) {
-            await telegram(env, "sendMessage", { chat_id: chatId, text: "Спочатку створи профіль. Натисни «Зареєструватися» або надішли /start." });
-            return new Response("ok");
-          }
-          await telegram(env, "sendMessage", { chat_id: chatId, text: `Пошук за інтересами скоро з’явиться. Ми вже працюємо над цим.` });
           return new Response("ok");
         }
         if (data === "cancel_reset") {
