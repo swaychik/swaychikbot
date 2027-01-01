@@ -35,6 +35,7 @@ function welcomeKeyboard(hasProfile) {
   else rows.push([{ text: "Зареєструватися", callback_data: "welcome_register" }]);
   rows.push([{ text: "Сумісність", callback_data: "search_match" }]);
   rows.push([{ text: "Недалеко від мене", callback_data: "search_city" }]);
+  rows.push([{ text: "Зодіак", callback_data: "search_zodiac" }]);
   rows.push([{ text: "Випадково", callback_data: "search_random" }]);
   rows.push([{ text: "Назад", callback_data: "start_menu" }]);
   return { inline_keyboard: rows };
@@ -184,6 +185,22 @@ function zodiacSign(parsed) {
   if (!parsed) return "";
   const [cut, before, from] = ZODIAC[parsed.month - 1];
   return parsed.day >= cut ? from : before;
+}
+
+// Flat list of the 12 signs (Jan..Dec order of ZODIAC) for the zodiac search.
+const ZODIAC_SIGNS = ["Козеріг ♑️", "Водолій ♒️", "Риби ♓️", "Овен ♈️", "Телець ♉️", "Близнюки ♊️", "Рак ♋️", "Лев ♌️", "Діва ♍️", "Терези ♎️", "Скорпіон ♏️", "Стрілець ♐️"];
+const ZODIAC_ORDER = ["Овен ♈️", "Телець ♉️", "Близнюки ♊️", "Рак ♋️", "Лев ♌️", "Діва ♍️", "Терези ♎️", "Скорпіон ♏️", "Стрілець ♐️", "Козеріг ♑️", "Водолій ♒️", "Риби ♓️"];
+function zodiacKeyboard() {
+  const rows = [];
+  for (let i = 0; i < ZODIAC_ORDER.length; i += 3) {
+    rows.push(ZODIAC_ORDER.slice(i, i + 3).map((sign, j) => ({ text: sign, callback_data: `zod:${i + j}` })));
+  }
+  rows.push([{ text: "Назад", callback_data: "welcome_back" }]);
+  return { inline_keyboard: rows };
+}
+function zodiacOfProfile(profile) {
+  const parsed = profile?.birthdate ? parseBirthdate(profile.birthdate) : null;
+  return parsed ? zodiacSign(parsed) : "";
 }
 
 function setBio(profile, value) {
@@ -1113,7 +1130,8 @@ function isCompatible(a, b) {
 
 function randomCaption(profile, mode = "all", me = null) {
   const base = profileCaption(profile, true).replace(/^[^\n]*\n[━]+\n/, "");
-  const title = titleBlock({ city: "Недалеко від мене", match: "Сумісність" }[mode] || "Випадковий профіль");
+  const zodiacIdx = /^z\d+$/.test(mode) ? Number(mode.slice(1)) : -1;
+  const title = titleBlock(zodiacIdx >= 0 && ZODIAC_ORDER[zodiacIdx] ? `Зодіак: ${ZODIAC_ORDER[zodiacIdx]}` : ({ city: "Недалеко від мене", match: "Сумісність" }[mode] || "Випадковий профіль"), 6, 14);
   let note = "";
   if (mode === "match" && me) {
     note = isCompatible(me, profile)
@@ -1201,9 +1219,10 @@ async function showRandomProfile(env, chatId, userId, source = null, mode = null
     others = others.filter((_, i) => matches[i]);
   }
   const loaded = await Promise.all(others.map(async (item) => [item, await env.PROFILES.get(`profile:${item.id}`, "json")]));
-  const allowed = loaded.filter(([, profile]) => sameAgeGroup(me, profile));
+  const zSign = /^z\d+$/.test(mode) ? ZODIAC_ORDER[Number(mode.slice(1))] : null;
+  const allowed = loaded.filter(([, profile]) => sameAgeGroup(me, profile) && (!zSign || zodiacOfProfile(profile) === zSign));
   const similar = mode === "match" ? allowed.filter(([, profile]) => isCompatible(me, profile)) : [];
-  others = (similar.length ? similar : allowed).map(([item]) => item);
+  others = (zSign ? allowed : (similar.length ? similar : allowed)).map(([item]) => item);
   const all = others.map((item) => item.id);
   let pool = all.filter((id) => !seen.includes(id));
   if (!pool.length && all.length) { seen = []; pool = all; } // коло завершено, починаємо заново
@@ -1214,6 +1233,11 @@ async function showRandomProfile(env, chatId, userId, source = null, mode = null
     target = await env.PROFILES.get(`profile:${targetId}`, "json");
     if (mode === "city" && !sameArea(myGeo, geoOf(target))) target = null;
     if (target && !sameAgeGroup(me, target)) target = null;
+    if (target && zSign && zodiacOfProfile(target) !== zSign) target = null;
+  }
+  if (!target && zSign) {
+    await deliverText(env, chatId, source, `Поки що немає людей зі знаком ${zSign}. Обери інший знак.`, { reply_markup: zodiacKeyboard() });
+    return;
   }
   if (!target) {
     const back = [{ text: "Назад", callback_data: "welcome_back" }];
@@ -1309,6 +1333,15 @@ async function handleRandomCallback(env, data, chatId, userId, source) {
   if (data === "search_random" || data === "search_city" || data === "search_match" || data === "search_interests" || data === "rnd_next") {
     const mode = { search_random: "all", search_city: "city", search_match: "match", search_interests: "match" }[data] || null;
     await showRandomProfile(env, chatId, userId, source, mode);
+    return true;
+  }
+  if (data === "search_zodiac") {
+    await deliverText(env, chatId, source, "<b>Зодіак</b>\nОбери знак, і я покажу людей цього знаку:", { parse_mode: "HTML", reply_markup: zodiacKeyboard() });
+    return true;
+  }
+  if (/^zod:\d+$/.test(data)) {
+    const idx = Number(data.slice(4));
+    if (idx >= 0 && idx < ZODIAC_ORDER.length) await showRandomProfile(env, chatId, userId, source, `z${idx}`);
     return true;
   }
   if (data.startsWith("rnd_report:") || data.startsWith("rep_no:")) {
