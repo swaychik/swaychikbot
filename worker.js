@@ -1123,9 +1123,23 @@ async function canMeet(env, userId, targetId) {
 }
 
 function isCompatible(a, b) {
-  const x = profileAge(a), y = profileAge(b);
   if (!sameAgeGroup(a, b)) return false;
-  return Math.abs(x - y) <= (x < 18 ? 2 : 5) && commonTraits(a, b).length > 0;
+  return commonTraits(a, b).length > 0;
+}
+
+// Compatibility in percent: overlap (Jaccard) of interests + character traits,
+// 0 when nothing is shared, capped at 99 so that it never looks "perfect".
+function compatibilityPercent(a, b) {
+  const pick = (p) => new Set([...profileInterests(p), ...profileCharacter(p)].filter((item) => item !== CHARACTER_UNKNOWN));
+  const x = pick(a), y = pick(b);
+  const shared = [...x].filter((item) => y.has(item)).length;
+  if (!shared) return 0;
+  const union = new Set([...x, ...y]).size;
+  let score = shared / union;
+  // mutual "looking for" match gives a small bonus
+  const wantA = new Set(profileLookingFor(a)), wantB = new Set(profileLookingFor(b));
+  if ([...wantA].some((item) => wantB.has(item))) score = Math.min(1, score + 0.1);
+  return Math.max(1, Math.min(99, Math.round(score * 100)));
 }
 
 function randomCaption(profile, mode = "all", me = null) {
@@ -1135,7 +1149,7 @@ function randomCaption(profile, mode = "all", me = null) {
   let note = "";
   if (mode === "match" && me) {
     note = isCompatible(me, profile)
-      ? `\n\n<b>Спільне:</b> ${escapeHtml(commonTraits(me, profile).slice(0, 6).join(", "))}`
+      ? `\n\n<b>Сумісність:</b> ${compatibilityPercent(me, profile)}%\n<b>Спільне:</b> ${escapeHtml(commonTraits(me, profile).slice(0, 6).join(", "))}`
       : "\n\n<i>Схожих людей поки немає, тому це випадковий користувач.</i>";
   }
   return `${title}\n${base}${note}`;
