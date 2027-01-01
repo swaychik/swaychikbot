@@ -60,10 +60,10 @@ async function startRegistration(env, chatId, userId) {
 const MAIN_MENU = { remove_keyboard: true };
 
 const BOT_COMMANDS = [
-  { command: "delete", description: "Видалити акаунт" },
-  { command: "start", description: "Почати або створити профіль" },
-  { command: "profile", description: "Мій профіль" },
-  { command: "stop", description: "Завершити чат" },
+  { command: "start", description: "Головна: почати або створити профіль" },
+  { command: "profile", description: "Мій профіль: переглянути й змінити" },
+  { command: "stop", description: "Завершити поточний чат" },
+  { command: "delete", description: "Видалити акаунт назавжди" },
 ];
 
 // Sends a message with ReplyKeyboardRemove, which clears any bottom
