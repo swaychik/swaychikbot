@@ -1,16 +1,19 @@
 import { REGIONS, RAIONS, HROMADAS, SETTLEMENTS } from "./katottg.js";
+import { PAGE_HTML } from "./page.js";
 
 
 // /start: text only, one button that opens the main menu.
-const START_MENU_TEXT = [
-  "<b>Привіт!</b>",
-  "",
-  "Це Свайчик — бот для знайомств, де можна знайти нових друзів, цікавих співрозмовників та людей, з якими є про що поговорити.",
-  "",
-  "Створи свою анкету, переглядай інших користувачів та знаходь тих, з ким захочеться познайомитися.",
-  "",
-  "Керувати ботом можна за допомогою кнопок або команд, що починаються зі знака /.",
-].join("\n");
+// The links open the info page served by this Worker (/page#tab).
+const PAGE_LINKS = [["Інформація", "info"], ["Правила", "rules"], ["Відгуки", "reviews"]];
+const startMenuText = (origin) => {
+  const links = PAGE_LINKS.map(([title, tab]) => `<a href="${origin}/page#${tab}">${title}</a>`).join(" · ");
+  return [
+    "<b>Swaychik — знайомства без зайвих меж</b>",
+    "Твій наступний знайомий може бути зовсім поруч.",
+    origin && links,
+    "Меню команд можна відкрити, натиснувши / у полі введення повідомлення.",
+  ].filter(Boolean).join("\n\n");
+};
 
 const START_MENU_KEYBOARD = { inline_keyboard: [
   [{ text: "Знайомитися", callback_data: "welcome_back" }],
@@ -25,7 +28,8 @@ const WELCOME_TEXT = [
 ].join("\n");
 
 async function sendStartMenu(env, chatId, source = null) {
-  return deliverText(env, chatId, source, START_MENU_TEXT, { parse_mode: "HTML", reply_markup: START_MENU_KEYBOARD });
+  const origin = await env.PROFILES.get("public_origin");
+  return deliverText(env, chatId, source, startMenuText(origin), { parse_mode: "HTML", reply_markup: START_MENU_KEYBOARD, link_preview_options: { is_disabled: true } });
 }
 
 // "Зареєструватися" is shown only to users who have no profile yet.
@@ -84,13 +88,14 @@ const BOT_VERSION = "menu-v12-no-survey"; // bump to force migration; also shown
 // keeps the last registered list per bot, and a stale KV flag must
 // never leave an outdated list (with /menu) in the client.
 async function registerBotCommands(env) {
-  // No "Меню" button next to the input field: the command list is empty
-  // (commands still work when typed) and the chat menu button is default.
+  // Commands are registered so that typing "/" opens the command list.
+  // The round "Меню" button is switched off: the chat menu button is
+  // "default" (no button), the list only appears after typing "/".
   try {
-    await telegram(env, "deleteMyCommands", {});
+    await telegram(env, "setMyCommands", { commands: BOT_COMMANDS });
     await telegram(env, "setChatMenuButton", { menu_button: { type: "default" } });
   } catch (error) {
-    console.error("removing the menu failed:", error);
+    console.error("registering commands failed:", error);
   }
 }
 
@@ -444,8 +449,9 @@ async function tryEdit(env, method, payload) {
 }
 
 async function deliverText(env, chatId, source, text, options = {}) {
-  const { parse_mode, reply_markup } = options;
+  const { parse_mode, reply_markup, link_preview_options } = options;
   const payload = { chat_id: chatId, text };
+  if (link_preview_options) payload.link_preview_options = link_preview_options;
   if (parse_mode) payload.parse_mode = parse_mode;
   if (reply_markup) payload.reply_markup = reply_markup;
   if (source?.message_id && !reply_markup?.remove_keyboard) {
@@ -1365,6 +1371,13 @@ export default {
     if (request.method === "GET" && url.pathname === "/") {
       return new Response("swaychikbot webhook is running");
     }
+    if (request.method === "GET" && url.pathname === "/page") {
+      return new Response(PAGE_HTML, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" } });
+    }
+    if (env.PROFILES && request.method === "POST" && url.pathname === "/webhook") {
+      // the links in /start need this Worker's public address
+      if ((await env.PROFILES.get("public_origin")) !== url.origin) await env.PROFILES.put("public_origin", url.origin);
+    }
     if (request.method !== "POST" || url.pathname !== "/webhook") {
       return new Response("Not found", { status: 404 });
     }
@@ -1676,7 +1689,7 @@ export default {
             await env.PROFILES.put(`state:${userId}`, JSON.stringify(draft));
           }
         } else {
-          await telegram(env, "sendMessage", { chat_id: chatId, text: START_MENU_TEXT, parse_mode: "HTML" });
+          await sendStartMenu(env, chatId);
           await startRegistration(env, chatId, userId);
         }
         return new Response("ok");
