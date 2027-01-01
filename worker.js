@@ -3,21 +3,17 @@ import { PAGE_HTML } from "./page.js";
 
 
 // /start: text only, one button that opens the main menu.
-// The links open the info page served by this Worker (/page#tab).
-const PAGE_LINKS = [["Інформація", "info"], ["Правила", "rules"], ["Відгуки", "reviews"]];
-const startMenuText = (origin) => {
-  const links = PAGE_LINKS.map(([title, tab]) => `<a href="${origin}/page#${tab}">${title}</a>`).join(" · ");
-  return [
-    "<b>Swaychik — знайомства без зайвих меж</b>",
-    "Твій наступний знайомий може бути зовсім поруч.",
-    origin && links,
-    "Меню команд можна відкрити, натиснувши / у полі введення повідомлення.",
-  ].filter(Boolean).join("\n\n");
-};
+const startMenuText = () => [
+  "<b>Swaychik — знайомства без зайвих меж</b>",
+  "Твій наступний знайомий може бути зовсім поруч.",
+].join("\n\n");
 
-const START_MENU_KEYBOARD = { inline_keyboard: [
+// Buttons under the post open the info page served by this Worker (/page#tab).
+const PAGE_BUTTONS = [["Правила", "rules"], ["Відгуки", "reviews"], ["Інформація", "info"]];
+const startMenuKeyboard = (origin) => ({ inline_keyboard: [
   [{ text: "Знайомитися", callback_data: "welcome_back" }],
-] };
+  ...(origin ? [PAGE_BUTTONS.map(([text, tab]) => ({ text, url: `${origin}/page#${tab}` }))] : []),
+] });
 
 const WELCOME_TEXT = [
   "<b>Знайомства у своєму темпі</b>",
@@ -29,7 +25,7 @@ const WELCOME_TEXT = [
 
 async function sendStartMenu(env, chatId, source = null) {
   const origin = await env.PROFILES.get("public_origin");
-  return deliverText(env, chatId, source, startMenuText(origin), { parse_mode: "HTML", reply_markup: START_MENU_KEYBOARD, link_preview_options: { is_disabled: true } });
+  return deliverText(env, chatId, source, startMenuText(), { parse_mode: "HTML", reply_markup: startMenuKeyboard(origin) });
 }
 
 // "Зареєструватися" is shown only to users who have no profile yet.
@@ -88,14 +84,14 @@ const BOT_VERSION = "menu-v12-no-survey"; // bump to force migration; also shown
 // keeps the last registered list per bot, and a stale KV flag must
 // never leave an outdated list (with /menu) in the client.
 async function registerBotCommands(env) {
-  // Commands are registered so that typing "/" opens the command list.
-  // The round "Меню" button is switched off: the chat menu button is
-  // "default" (no button), the list only appears after typing "/".
+  // No command list and no menu button: the round button next to the input
+  // field only exists while the bot has registered commands. Commands still
+  // work when typed by hand.
   try {
-    await telegram(env, "setMyCommands", { commands: BOT_COMMANDS });
+    await telegram(env, "deleteMyCommands", {});
     await telegram(env, "setChatMenuButton", { menu_button: { type: "default" } });
   } catch (error) {
-    console.error("registering commands failed:", error);
+    console.error("removing the menu failed:", error);
   }
 }
 
