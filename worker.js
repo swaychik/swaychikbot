@@ -165,6 +165,27 @@ function birthdateAgeText(value) {
   return `${formatBirthdate(parsed)} (${age} ${ageWord(age)})`;
 }
 
+// Zodiac sign from day + month. Per month: [cut-off day, sign before it, sign from it].
+const ZODIAC = [
+  [20, "Козеріг ♑️", "Водолій ♒️"],   // січень
+  [19, "Водолій ♒️", "Риби ♓️"],      // лютий
+  [21, "Риби ♓️", "Овен ♈️"],         // березень
+  [20, "Овен ♈️", "Телець ♉️"],       // квітень
+  [21, "Телець ♉️", "Близнюки ♊️"],   // травень
+  [21, "Близнюки ♊️", "Рак ♋️"],      // червень
+  [23, "Рак ♋️", "Лев ♌️"],           // липень
+  [23, "Лев ♌️", "Діва ♍️"],          // серпень
+  [23, "Діва ♍️", "Терези ♎️"],       // вересень
+  [23, "Терези ♎️", "Скорпіон ♏️"],   // жовтень
+  [22, "Скорпіон ♏️", "Стрілець ♐️"], // листопад
+  [22, "Стрілець ♐️", "Козеріг ♑️"],  // грудень
+];
+function zodiacSign(parsed) {
+  if (!parsed) return "";
+  const [cut, before, from] = ZODIAC[parsed.month - 1];
+  return parsed.day >= cut ? from : before;
+}
+
 function setBio(profile, value) {
   profile.bio = value;
   profile.description = value;
@@ -797,6 +818,7 @@ function profileCaption(profile, forOthers = false) {
     titleBlock("Мій профіль"),
     `<b>Ім’я:</b> ${clean(profile.name)}`,
     ageLine,
+    ...(parsedBirth ? [`<b>Зодіак:</b> ${zodiacSign(parsedBirth)}`] : []),
     `<b>Стать:</b> ${clean(profile.gender)}`,
     `<b>Звідки:</b> ${clean(profile.location)}`,
     `<b>Кого шукаю:</b> ${lookingFor.length ? clean(lookingFor.join(", ")) : "—"}`,
